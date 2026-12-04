@@ -1,0 +1,19 @@
+{
+  "name": "emby-manger",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w apps/server",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "sh scripts/build.sh",
+    "start": "node apps/server/dist/index.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9"
+  }
+}

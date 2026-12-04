@@ -1,0 +1,85 @@
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS invites (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  code          TEXT NOT NULL UNIQUE,
+  max_uses      INTEGER NOT NULL DEFAULT 1,
+  used_count    INTEGER NOT NULL DEFAULT 0,
+  expires_at    TEXT,
+  note          TEXT,
+  revoked_at    TEXT,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS panel_users (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  emby_user_id  TEXT UNIQUE,
+  name          TEXT NOT NULL,
+  role          TEXT NOT NULL DEFAULT 'member',
+  invite_code   TEXT,
+  expires_at    TEXT,
+  disabled      INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id            TEXT PRIMARY KEY,
+  user_id       INTEGER,
+  role          TEXT NOT NULL,
+  expires_at    TEXT NOT NULL,
+  ip            TEXT,
+  ua            TEXT,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS play_records (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  emby_user_id  TEXT NOT NULL,
+  user_name     TEXT,
+  item_id       TEXT,
+  item_name     TEXT,
+  item_type     TEXT,
+  series_name   TEXT,
+  season        INTEGER,
+  episode       INTEGER,
+  started_at    TEXT NOT NULL,
+  ended_at      TEXT,
+  duration_sec  INTEGER DEFAULT 0,
+  position_sec  INTEGER DEFAULT 0,
+  method        TEXT,
+  device        TEXT,
+  client        TEXT,
+  ip            TEXT,
+  session_id    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_play_user ON play_records(emby_user_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS media_requests (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       INTEGER,
+  user_name     TEXT,
+  title         TEXT NOT NULL,
+  year          TEXT,
+  link          TEXT,
+  note          TEXT,
+  status        TEXT NOT NULL DEFAULT 'pending',
+  admin_note    TEXT,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key           TEXT PRIMARY KEY,
+  value         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor         TEXT,
+  action        TEXT NOT NULL,
+  target        TEXT,
+  detail        TEXT,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);

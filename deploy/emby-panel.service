@@ -1,0 +1,18 @@
+[Unit]
+Description=Emby Panel (影视求片 + 账号管理)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 改成实际解压目录和运行用户（root 也行，但更建议专用用户）
+WorkingDirectory=/opt/emby-panel
+ExecStart=/opt/emby-panel/emby-panel
+User=root
+Restart=always
+RestartSec=3
+# 面板自己会读同目录的 .env
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

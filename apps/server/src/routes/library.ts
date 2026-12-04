@@ -1,0 +1,252 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { requireAdmin, requireMember } from '../session.js'
+import { config } from '../config.js'
+import { db } from '../db.js'
+import { emby, type EmbySession } from '../emby.js'
+import { effectiveBaseUrl } from './settings.js'
+
+interface EmbyItem {
+  Id: string
+  Name: string
+  Type: string
+  ProductionYear?: number
+  RunTimeTicks?: number
+  CommunityRating?: number
+  ImageTags?: Record<string, string>
+  ParentId?: string
+  SeriesName?: string
+}
+
+function ticksToMin(ticks?: number): number | null {
+  if (!ticks) return null
+  return Math.round(ticks / 600_000_000)
+}
+
+function ticksToSec(ticks?: number): number | null {
+  if (!ticks) return null
+  return Math.round(ticks / 10_000_000)
+}
+
+function watchRow(s: EmbySession) {
+  const item = s.NowPlayingItem
+  const pos = s.PlayState?.PositionTicks ?? 0
+  const runtime = item?.RunTimeTicks ?? 0
+  const pct = runtime > 0 ? Math.min(100, Math.round((pos / runtime) * 100)) : null
+  const tc = s.TranscodingInfo
+  const mode = !tc ? '直连' : tc.IsVideoDirect && tc.IsAudioDirect ? '直连' : tc.IsVideoDirect ? '音频转码' : '转码'
+  return {
+    sessionId: s.Id,
+    itemId: item?.Id || null,
+    user: s.UserName || '未知',
+    userId: s.UserId || null,
+    title: item?.Name || '',
+    series: item?.SeriesName || null,
+    type: item?.Type || null,
+    season: item?.ParentIndexNumber ?? null,
+    episode: item?.IndexNumber ?? null,
+    device: s.DeviceName || null,
+    client: s.Client || null,
+    remote: s.RemoteEndPoint || null,
+    paused: Boolean(s.PlayState?.IsPaused),
+    positionSec: Math.round(pos / 10_000_000),
+    runtimeMin: ticksToMin(item?.RunTimeTicks),
+    runtimeSec: ticksToSec(item?.RunTimeTicks),
+    percent: pct,
+    mode,
+    videoCodec: tc?.VideoCodec || null,
+    audioCodec: tc?.AudioCodec || null,
+    poster: item?.ImageTags?.Primary ? '/api/img/' + item.Id + '?h=360' : null,
+    backdrop: item?.BackdropImageTags?.length ? '/api/img/' + item.Id + '?type=backdrop&h=720' : null,
+    lastActivity: s.LastActivityDate || null,
+  }
+}
+
+export async function libraryRoutes(app: FastifyInstance) {
+  // 概览：正在观看、服务器线路、媒体库规模。管理员与成员同一套数据，只是路径不同
+  const dashboard = async (_req: FastifyRequest, reply: FastifyReply) => {
+    const started = Date.now()
+    let info: { Version: string; ServerName: string; OperatingSystem: string; Id: string } | null = null
+    let sessions: EmbySession[] = []
+    let counts: Record<string, number> | null = null
+    let libs: Array<{ Name: string; ItemId: string; CollectionType?: string }> = []
+    try {
+      const [i, s, c, l] = await Promise.allSettled([
+        emby.systemInfo(),
+        emby.sessions(),
+        emby.get<Record<string, number>>('/emby/Items/Counts'),
+        emby.libraries(),
+      ])
+      if (i.status === 'fulfilled') info = i.value
+      if (s.status === 'fulfilled') sessions = s.value
+      if (c.status === 'fulfilled') counts = c.value
+      if (l.status === 'fulfilled') libs = l.value
+      if (i.status === 'rejected' && s.status === 'rejected') {
+        return reply.code(502).send({ error: '无法连接 Emby 服务器' })
+      }
+    } catch {
+      return reply.code(502).send({ error: '无法连接 Emby 服务器' })
+    }
+    const watched = sessions.filter((s) => s.NowPlayingItem).map(watchRow)
+    const pending = db.prepare("SELECT COUNT(*) AS n FROM media_requests WHERE status = 'pending'").get() as { n: number }
+    const members = db.prepare('SELECT COUNT(*) AS n FROM panel_users').get() as { n: number }
+    // 概览左栏的待处理清单，只取最近几条，完整列表去求片管理页
+    const pendingRows = db
+      .prepare(
+        "SELECT id, title, year, user_name, created_at FROM media_requests WHERE status = 'pending' ORDER BY created_at DESC LIMIT 5",
+      )
+      .all() as Array<{ id: number; title: string; year: string | null; user_name: string | null; created_at: string }>
+
+    return {
+      online: Boolean(info),
+      latencyMs: Date.now() - started,
+      server: info
+        ? {
+            name: info.ServerName,
+            version: info.Version,
+            os: info.OperatingSystem,
+            id: info.Id,
+            embyUrl: effectiveBaseUrl(),
+            // 成员在客户端里填的地址，可能是反代域名而不是面板直连的内网地址
+            embyPublicUrl: config.embyPublicUrl || effectiveBaseUrl(),
+            panelUrl: config.publicUrl,
+          }
+        : null,
+      watching: watched,
+      pending: pendingRows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        year: r.year,
+        requester: r.user_name,
+        createdAt: r.created_at,
+      })),
+      sessions: {
+        total: sessions.length,
+        watching: watched.length,
+        paused: watched.filter((w) => w.paused).length,
+        transcoding: watched.filter((w) => w.mode !== '直连').length,
+      },
+      library: {
+        folders: libs.length,
+        movies: counts?.MovieCount ?? 0,
+        series: counts?.SeriesCount ?? 0,
+        episodes: counts?.EpisodeCount ?? 0,
+        boxSets: counts?.BoxSetCount ?? 0,
+      },
+      panel: {
+        members: members.n,
+        pendingRequests: pending.n,
+      },
+    }
+  }
+  for (const p of ['/api/admin/dashboard', '/api/dashboard']) {
+    app.get(p, { preHandler: requireMember }, dashboard)
+  }
+
+  // 片库：媒体库清单 + 最近入库的片子
+  const libraryList = async (req: FastifyRequest, reply: FastifyReply) => {
+    const q = req.query as { library?: string; q?: string; start?: string; limit?: string }
+    const start = Math.max(0, Number(q.start) || 0)
+    const limit = Math.min(120, Math.max(12, Number(q.limit) || 60))
+    let libs: Array<{ Name: string; ItemId: string; CollectionType?: string }> = []
+    try {
+      libs = await emby.libraries()
+    } catch {
+      return reply.code(502).send({ error: '无法连接 Emby 服务器' })
+    }
+
+    // 每个库的条目也按影片去重，避免多版本把数量撑大
+    const libraries = await Promise.all(
+      libs.map(async (l) => {
+        try {
+          const params = new URLSearchParams({
+            ParentId: l.ItemId,
+            Recursive: 'true',
+            IncludeItemTypes: 'Movie,Series',
+            Limit: '1000',
+            Fields: 'ProductionYear',
+          })
+          const res = await emby.get<{ Items?: EmbyItem[] }>('/emby/Items?' + params.toString())
+          const set = new Set<string>()
+          for (const it of res.Items || []) set.add((it.Type || '') + '|' + it.Name + '|' + (it.ProductionYear ?? ''))
+          return { id: l.ItemId, name: l.Name, type: l.CollectionType || null, count: set.size }
+        } catch {
+          return { id: l.ItemId, name: l.Name, type: l.CollectionType || null, count: null }
+        }
+      }),
+    )
+
+    const params = new URLSearchParams({
+      Recursive: 'true',
+      IncludeItemTypes: 'Movie,Series',
+      SortBy: 'DateCreated',
+      SortOrder: 'Descending',
+      StartIndex: String(start),
+      Limit: String(limit),
+      Fields: 'ProductionYear,RunTimeTicks,CommunityRating',
+    })
+    if (q.library) params.set('ParentId', q.library)
+    if (q.q) { params.delete('SortBy'); params.delete('SortOrder'); params.set('SearchTerm', q.q); params.set('SortName', 'SortName') }
+
+    let items: EmbyItem[] = []
+    let total = 0
+    try {
+      const res = await emby.get<{ Items?: EmbyItem[]; TotalRecordCount?: number }>('/emby/Items?' + params.toString())
+      items = res.Items || []
+      // Emby 在 SearchTerm 下可能返回 0，但实际有命中，所以 0 视为未知
+      total = res.TotalRecordCount || items.length
+    } catch {
+      return reply.code(502).send({ error: '读取媒体列表失败' })
+    }
+
+    // 同一部片可能是多版本条目（Name + 年份 + 类型相同），只保留一条，优先有片长的
+    const fetched = items.length
+    const rawTotal = total
+    const unique: EmbyItem[] = []
+    const seen = new Map<string, number>()
+    for (const it of items) {
+      const key = (it.Type || '') + '|' + it.Name + '|' + (it.ProductionYear ?? '')
+      const at = seen.get(key)
+      if (at === undefined) {
+        seen.set(key, unique.length)
+        unique.push(it)
+      } else if (!unique[at].RunTimeTicks && it.RunTimeTicks) {
+        unique[at] = it
+      }
+    }
+
+    const hasMore = fetched > 0 && start + fetched < rawTotal
+    return {
+      libraries,
+      // 没有下一页时用去重后的真实条数，避免把多版本条目算进总数
+      total: hasMore ? rawTotal : start + unique.length,
+      hasMore,
+      nextStart: start + fetched,
+      items: unique.slice(0, limit).map((it) => ({
+        id: it.Id,
+        name: it.Name,
+        type: it.Type,
+        year: it.ProductionYear ?? null,
+        rating: it.CommunityRating ?? null,
+        runtimeMin: ticksToMin(it.RunTimeTicks),
+        poster: it.ImageTags?.Primary ? '/api/img/' + it.Id + '?h=320' : null,
+      })),
+    }
+  }
+  for (const p of ['/api/admin/library', '/api/library']) {
+    app.get(p, { preHandler: requireMember }, libraryList)
+  }
+
+  // 海报代理：浏览器不直连 Emby，避免把 API Key 暴露到前端
+  app.get('/api/img/:id', { preHandler: requireMember }, async (req, reply) => {
+    const id = String((req.params as { id: string }).id || '')
+    const h = Math.min(1600, Math.max(80, Number((req.query as { h?: string }).h) || 320))
+    const kind = String((req.query as { type?: string }).type) === 'backdrop' ? 'Backdrop' : 'Primary'
+    if (!/^[A-Za-z0-9]+$/.test(id)) return reply.code(400).send({ error: '无效的图片 ID' })
+    try {
+      const img = await emby.binary('/emby/Items/' + id + '/Images/' + kind + '?maxHeight=' + h + '&quality=85')
+      return reply.header('content-type', img.contentType).header('cache-control', 'private, max-age=86400').send(img.buffer)
+    } catch {
+      return reply.code(404).send({ error: '没有海报' })
+    }
+  })
+}

@@ -1,0 +1,30 @@
+services:
+  panel:
+    build: .
+    container_name: emby-panel
+    restart: unless-stopped
+    ports:
+      - "8989:8989"
+    env_file:
+      - .env
+    environment:
+      # Emby 与面板同机部署时：容器内访问宿主机
+      EMBY_BASE_URL: ${EMBY_BASE_URL_DOCKER:-http://host.docker.internal:8096}
+      COOKIE_SECURE: "0"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # sqlite 数据（邀请码、面板用户、观影记录、求片）
+      - ./data:/app/apps/server/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8989/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+# 如果 Emby 也是 docker 部署，最省事的做法是让面板共享 Emby 的网络命名空间：
+#   network_mode: "service:emby"
+# 然后 EMBY_BASE_URL=http://127.0.0.1:8096
+#
+# 如果面板走公网 HTTPS 反代（Nginx / Caddy / 宝塔），把 COOKIE_SECURE 设为 1，
+# 并设置 PANEL_PUBLIC_URL=https://emby-panel.你的域名

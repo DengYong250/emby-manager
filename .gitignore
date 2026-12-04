@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+data/
+*.log
+.DS_Store
+.npm-cache/
+apps/server/data/
+.cache/
+build/
+shots/
+tmp/
+dist/
+*.tar.gz
+*.sha256
+*.pid

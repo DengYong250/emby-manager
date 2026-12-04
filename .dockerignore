@@ -1,0 +1,17 @@
+node_modules
+.npm-cache
+.docker-sim
+apps/*/dist
+apps/server/data
+data
+shots
+docs
+dist
+build
+.cache
+.git
+.github
+*.log
+.env
+scripts/_*
+tests

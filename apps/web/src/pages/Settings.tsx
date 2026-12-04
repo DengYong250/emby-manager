@@ -1,0 +1,180 @@
+import { useEffect, useState } from 'react'
+import { api, ApiError } from '../api'
+
+interface SettingsData {
+  baseUrl: string
+  baseUrlSource: 'panel' | 'env'
+  apiKeySet: boolean
+  apiKeyMasked: string
+  apiKeySource: 'panel' | 'env'
+  panelUrl: string
+  tmdbConfigured: boolean
+}
+
+interface TestOk {
+  ok: boolean
+  baseUrl: string
+  name: string
+  version: string
+  os: string
+}
+
+export default function Settings() {
+  const [data, setData] = useState<SettingsData | null>(null)
+  const [baseUrl, setBaseUrl] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [busy, setBusy] = useState<'test' | 'save' | null>(null)
+  const [ok, setOk] = useState('')
+  const [error, setError] = useState('')
+
+  async function load() {
+    try {
+      const r = await api<SettingsData>('/api/admin/settings')
+      setData(r)
+      setBaseUrl(r.baseUrl)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '加载失败')
+    }
+  }
+
+  useEffect(() => { load() }, [])
+
+  async function test() {
+    setOk('')
+    setError('')
+    setBusy('test')
+    try {
+      const r = await api<TestOk>('/api/admin/settings/test', {
+        method: 'POST',
+        body: JSON.stringify({ baseUrl, apiKey: apiKey.trim() || undefined }),
+      })
+      setOk('连接成功：' + r.name + ' · Emby ' + r.version + (r.os ? ' · ' + r.os : ''))
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '测试失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    setOk('')
+    setError('')
+    setBusy('save')
+    try {
+      const r = await api<{ ok: boolean; connected: boolean; detail: string; keyChanged: boolean }>('/api/admin/settings', {
+        method: 'POST',
+        body: JSON.stringify({ baseUrl, apiKey: apiKey.trim() || undefined }),
+      })
+      setApiKey('')
+      await load()
+      if (r.connected) setOk('已保存，连接正常：' + r.detail + (r.keyChanged ? ' · API Key 已更新' : ''))
+      else setError('已保存，但目前连不上：' + r.detail)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '保存失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <h1>把面板接到你的库上。</h1>
+        <p className="lede">这里保存的地址和 API Key 立即生效；留空则继续用 .env 里的配置。</p>
+      </div>
+
+      <div className="settings-grid">
+      <div className="section">
+        <div className="section-head">
+          <h2>Emby 连接</h2>
+          {data && (
+            <span className={'tag ' + (data.apiKeySet ? 'tag-ok' : 'tag-dead')}>
+              {data.apiKeySet ? 'Key 已配置' : 'Key 未配置'}
+            </span>
+          )}
+        </div>
+
+        <form className="settings-form" onSubmit={save}>
+          <label className="field">
+            <span>Emby 地址</span>
+            <input
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder="https://emby.example.com"
+              autoComplete="off"
+              spellCheck={false}
+              required
+            />
+          </label>
+
+          <label className="field">
+            <span>API Key</span>
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={data?.apiKeySet ? '已配置 ' + data.apiKeyMasked + '，留空表示不修改' : '还没有配置'}
+              autoComplete="new-password"
+              spellCheck={false}
+            />
+          </label>
+          {data && <div className="form-note">
+            <span className={'tag ' + (data.apiKeySource === 'panel' ? 'tag-ok' : 'tag-dead')}>
+              {data.apiKeySource === 'panel' ? '来自面板' : '来自 .env'}
+            </span>
+            <span className="tiny muted">Key 存在服务端数据库，不回显明文。</span>
+          </div>}
+
+          {ok && <div className="alert alert-ok">{ok}</div>}
+          {error && <div className="alert alert-error">{error}</div>}
+
+          <div className="settings-actions">
+            <button type="button" className="btn btn-ghost" onClick={test} disabled={busy !== null || !baseUrl.trim()}>
+              {busy === 'test' ? '测试中…' : '测试连接'}
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy !== null || !baseUrl.trim()}>
+              {busy === 'save' ? '保存中…' : '保存'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="settings-side">
+      <div className="section">
+        <div className="section-head">
+          <h2>相关信息</h2>
+          <span className="sub">只读</span>
+        </div>
+        <div className="facts facts-1">
+          <div className="fact">
+            <div className="k">面板地址</div>
+            <div className="v mono">{data?.panelUrl || '—'}</div>
+          </div>
+          <div className="fact">
+            <div className="k">配置来源</div>
+            <div className="v">{data ? (data.baseUrlSource === 'panel' ? '面板设置' : '.env 文件') : '—'}</div>
+          </div>
+          <div className="fact">
+            <div className="k">TMDB（求片搜索）</div>
+            <div className="v">{data ? (data.tmdbConfigured ? '已配置' : '未配置') : '—'}</div>
+          </div>
+        </div>
+        {data?.baseUrl && (
+          <a className="btn btn-ghost btn-sm settings-open" href={data.baseUrl} target="_blank" rel="noreferrer">
+            打开 Emby 网页版 ↗
+          </a>
+        )}
+      </div>
+
+      <div className="section">
+        <div className="section-head">
+          <h2>API Key 在哪</h2>
+        </div>
+        <p className="setting-tip">Emby 后台 → 设置 → 高级 → API 密钥 → 新建。填进这里后，面板与求片海报都会用它。</p>
+      </div>
+      </div>
+      </div>
+    </div>
+  )
+}
