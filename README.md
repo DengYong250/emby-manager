@@ -1,5 +1,8 @@
 # Emby 管理面板
 
+[![CI](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml)
+[![Docker 镜像](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml)
+
 给自建 Emby 加一层管理界面：**管理员发邀请码管人看数据，成员自助注册、看自己的观影记录、提交求片。**
 
 面向 5-20 人的家人朋友小圈子，单容器部署，数据只落在本地 sqlite。
@@ -18,6 +21,41 @@
 - 面板设置：管理端「设置」页可直接改 Emby 地址与 API Key，先测试连接再保存，保存后立即生效（存 sqlite，优先于 .env）
 
 已通过真实服务器端到端验证（Emby 4.8.11.0）：建码 → 注册 → 账号在 Emby 可登录 → 四个媒体库全部可见 → 禁用/启用/改密/到期自动停用/删除 → Webhook 落库 → 成员登录查看自己的记录。
+
+## 快速开始（本机）
+
+## 用 GitHub 自动构建
+
+推到 GitHub 以后有三条流水线，都不需要额外配置密钥（用仓库自带的 `GITHUB_TOKEN`）：
+
+| 工作流 | 触发 | 产物 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | push 到 main、PR | 安装依赖 → 构建 → 前端类型检查 → 起服务打 `/api/health` 冒烟 |
+| `.github/workflows/docker.yml` | push 到 main、打 tag、手动 | 镜像推到 GHCR：`ghcr.io/dengyong250/emby-manager:latest`（tag 版本另打一个） |
+| `.github/workflows/release-linux.yml` | 打 `v*` tag、手动 | `emby-panel-linux-x64/arm64.tar.gz` + sha256，挂到 GitHub Release |
+
+手动跑 Docker 多架构（Apple/ARM NAS 常用）：
+
+```
+Actions → Docker 镜像 → Run workflow → platforms 填 linux/amd64,linux/arm64
+```
+
+默认只构建 `linux/amd64`，因为 arm64 走 QEMU 模拟要十几分钟；多架构也可以在本机自己打：
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
+```
+
+出镜像后在 NAS 上直接拉：
+
+```bash
+docker run -d --name emby-panel -p 8989:8989 \
+  --env-file .env \
+  -v $PWD/data:/app/apps/server/data \
+  ghcr.io/dengyong250/emby-manager:latest
+```
+
+> GHCR 的包第一次推送后默认是私有的，到仓库的 Packages 页面把可见性改成 public，NAS 才能免登录拉取。
 
 ## 快速开始（本机）
 

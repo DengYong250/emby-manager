@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      - name: 构建前端 + 后端
+        run: bash scripts/build.sh
+
+      - name: 类型检查（前端）
+        run: npx tsc -p apps/web --noEmit
+
+      - name: 冒烟测试（起服务打健康检查）
+        run: |
+          PORT=8989 DATA_DIR=/tmp/panel-data node apps/server/dist/index.js &
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8989/api/health >/dev/null; then echo "health ok"; exit 0; fi
+            sleep 0.5
+          done
+          echo "健康检查失败"; exit 1
