@@ -52,13 +52,12 @@ Emby 那两项可以先空着跳过，初始化完成后进「设置」页补。
 
 ## 用 GitHub 自动构建
 
-推到 GitHub 以后有三条流水线，都不需要额外配置密钥（用仓库自带的 `GITHUB_TOKEN`）：
+推到 GitHub 以后有两条流水线，都不需要额外配置密钥（用仓库自带的 `GITHUB_TOKEN`）：
 
 | 工作流 | 触发 | 产物 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | push 到 main、PR | 安装依赖 → 构建 → 前端类型检查 → 起服务打 `/api/health` 冒烟 |
 | `.github/workflows/docker.yml` | push 到 main、打 tag、手动 | 多架构镜像（amd64 + arm64）推到 GHCR：`ghcr.io/dengyong250/emby-manager:latest`（tag 版本另打一个） |
-| `.github/workflows/release-linux.yml` | 打 `v*` tag、手动 | `emby-panel-linux-x64/arm64.tar.gz` + sha256，挂到 GitHub Release |
 
 推送即构建多架构镜像：`linux/amd64` 和 `linux/arm64` 打在同一份 manifest 里，拉取时 Docker 自动选对应架构，
 NAS / Apple 芯片 / 树莓派都不用再指定 platform。
@@ -146,23 +145,7 @@ PLATFORMS=linux/amd64 sh scripts/docker-build.sh   # 顺手指定架构
 docker save emby-panel:latest -o emby-panel.tar    # 拷到 NAS 后 docker load -i emby-panel.tar
 ```
 
-### 方式三：免安装 Linux 包（自带 Node，不用 Docker）
-
-```bash
-bash scripts/pack-linux.sh                 # 产出 dist/emby-panel-linux-x64.tar.gz
-ARCH=arm64 bash scripts/pack-linux.sh      # ARM NAS
-```
-
-拷到 NAS 上解压即跑：
-
-```bash
-tar -xzf emby-panel-linux-x64.tar.gz && cd emby-panel-linux-x64
-./emby-panel                               # 默认 8989，数据落在 ./data
-```
-
-同样打开浏览器走向导，不需要先编辑任何文件。包里是官方 Node 24 的 linux 二进制 + 编译好的前后端 + 生产依赖，要求目标机 glibc 2.28+（Node 24 的下限，DSM 7 / Ubuntu 20.04 以后都满足）。
-
-### 方式四：直接跑 node（Node 22+，需要 node:sqlite）
+### 方式三：直接跑 node（Node 22+，需要 node:sqlite）
 
 ```bash
 npm ci --ignore-scripts && sh scripts/build.sh
