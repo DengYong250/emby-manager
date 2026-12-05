@@ -2,26 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../api'
 import { Icon } from '../components/Icon'
 import { EmptyState } from '../components/EmptyState'
-import { SearchField } from '../components/plaza'
+import { HistoryCard, HistoryToolbar, type HistoryItem } from '../components/PlaybackHistory'
 
-interface PlayItem {
-  key: string
-  itemId: string | null
-  title: string
-  episode: string | null
-  name: string | null
-  type: string | null
-  poster: string | null
-  plays: number
+interface PlayItem extends HistoryItem {
   users: number
   user: string | null
-  lastAt: string
-  positionSec: number
-  runtimeSec: number | null
-  percent: number | null
   playing: boolean
-  player: string | null
-  status: 'done' | 'watching'
 }
 
 interface PlaysData {
@@ -29,48 +15,28 @@ interface PlaysData {
   stats: { plays: number; people: number; hours: number }
 }
 
-function when(iso: string): string {
-  const d = new Date(iso.includes('Z') || iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z')
-  if (Number.isNaN(d.getTime())) return '—'
-  const diff = Date.now() - d.getTime()
-  if (diff < 60_000) return '刚刚'
-  if (diff < 3600_000) return Math.floor(diff / 60_000) + ' 分钟前'
-  if (diff < 86400_000) return Math.floor(diff / 3600_000) + ' 小时前'
-  return d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) + ' ' + d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-}
-
-function clock(sec: number): string {
-  if (!sec || sec <= 0) return '0:00'
-  const h = Math.floor(sec / 3600)
-  const m = Math.floor((sec % 3600) / 60)
-  const s = Math.floor(sec % 60)
-  if (h > 0) return h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0')
-  return m + ':' + String(s).padStart(2, '0')
-}
-
-const TABS: Array<{ key: 'all' | 'playing' | 'watching' | 'done'; label: string }> = [
-  { key: 'all', label: '全部记录' },
-  { key: 'playing', label: '正在播放' },
-  { key: 'watching', label: '未看完' },
-  { key: 'done', label: '已看完' },
-]
+const TABS = ['all', 'playing', 'watching', 'done'] as const
 
 export default function Plays() {
   const [data, setData] = useState<PlaysData | null>(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<'all' | 'playing' | 'watching' | 'done'>('all')
+  const [tab, setTab] = useState<typeof TABS[number]>('all')
+  const [refreshing, setRefreshing] = useState(true)
 
   async function load() {
+    setRefreshing(true)
+    setError('')
     try {
       setData(await api<PlaysData>('/api/admin/plays?limit=500'))
-      setError('')
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '加载失败')
+    } finally {
+      setRefreshing(false)
     }
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { void load() }, [])
 
   const items = data?.items || []
   const counts = useMemo(
@@ -98,6 +64,7 @@ export default function Plays() {
 
   return (
     <div className="page plaza-page">
+      <div className="page-head"><h1>播放记录</h1></div>
       <div className="stat-band cols-4">
         <div className="stat stat-ico">
           <div className="stat-ico-tile"><Icon name="plays" /></div>
@@ -129,40 +96,13 @@ export default function Plays() {
         </div>
       </div>
 
-      <div className="board-tools plaza-filters" aria-label="播放记录筛选">
-        <div className="status-tabs" role="group" aria-label="按播放状态筛选">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              className={'status-tab' + (tab === t.key ? ' active' : '')}
-              aria-pressed={tab === t.key}
-              onClick={() => setTab(t.key)}
-            >
-              {t.key !== 'all' && <i aria-hidden="true" />}
-              {t.label}
-              <span className="tab-count num">{counts[t.key]}</span>
-            </button>
-          ))}
-        </div>
-        <label className="select-fallback plaza-status-select">
-          <span className="sr-only">按播放状态筛选</span>
-          <select value={tab} aria-label="按播放状态筛选" onChange={(e) => setTab(e.target.value as typeof tab)}>
-            {TABS.map((t) => (
-              <option key={t.key} value={t.key}>{t.label}（{counts[t.key]}）</option>
-            ))}
-          </select>
-        </label>
-        <div className="plaza-filters-search">
-          <SearchField value={query} onChange={setQuery} placeholder="搜索成员或片名" label="搜索播放记录" />
-          <button className="btn btn-ghost btn-sm" onClick={load}>刷新</button>
-        </div>
-      </div>
+      <HistoryToolbar tabs={TABS} tab={tab} counts={counts} onTab={setTab} query={query} onQuery={setQuery}
+        placeholder="搜索成员或片名" refreshing={refreshing} onRefresh={() => void load()} />
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       {!data ? (
-        <div className="empty">正在读取记录…</div>
+        refreshing && <div className="empty" role="status">正在读取记录…</div>
       ) : rows.length === 0 ? (
         <EmptyState
           icon="plays"
@@ -175,40 +115,7 @@ export default function Plays() {
         </EmptyState>
       ) : (
         <div className="history-cards">
-          {rows.map((r) => (
-            <article className="history-card" key={r.key}>
-              {r.poster ? (
-                <img className="history-poster" src={r.poster} alt="" loading="lazy" />
-              ) : (
-                <div className="history-poster blank" />
-              )}
-              <div className="history-main">
-                <div className="history-title">
-                  {r.title}
-                  {r.episode && <span className="history-ep"> · {r.episode}</span>}
-                </div>
-                <div className="history-sub">
-                  {r.name && r.name !== r.title ? r.name + ' · ' : ''}
-                  {r.user || '—'} · {r.player || '未知播放器'}
-                </div>
-                {r.percent !== null && (
-                  <div className="watch-bar history-bar">
-                    <i style={{ width: r.percent + '%' }} />
-                  </div>
-                )}
-                <div className="history-progress num">
-                  {r.runtimeSec ? `${clock(r.positionSec)} / ${clock(r.runtimeSec)}` : `看到 ${clock(r.positionSec)}`}
-                </div>
-              </div>
-              <div className="history-side">
-                <div className="play-side-meta">
-                  {r.playing ? <span className="tag tag-ok">播放中</span> : r.status === 'done' ? <span className="tag">已看完</span> : <span className="tag tag-warn">未看完</span>}
-                  <span className="tiny muted">{when(r.lastAt)}</span>
-                  <span className="tiny muted">看过 {r.plays} 次{r.users > 1 ? ` · ${r.users} 人` : ''}</span>
-                </div>
-              </div>
-            </article>
-          ))}
+          {rows.map((r) => <HistoryCard key={r.key} item={r} playing={r.playing} viewer={r.user || '—'} viewerCount={r.users} />)}
         </div>
       )}
     </div>

@@ -57,6 +57,7 @@ export default function Requests() {
 
   return (
     <div className="plaza-page">
+      <div className="page-head"><h1>求片管理</h1></div>
       <section className="plaza-filters" aria-label="求片筛选与排序">
         <StatusFilter value={statusQ} onChange={setStatusQ} counts={counts} total={total} />
         <div className="plaza-filters-search">

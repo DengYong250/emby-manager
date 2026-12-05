@@ -2,16 +2,15 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { config } from '../config.js'
 import { audit, db, getSetting, setSetting } from '../db.js'
+import { displaySettings, normalizeMemberEmbyUrl, LIBRARY_POSTER_SOURCES, LIBRARY_POSTER_SOURCE_SETTING, MEMBER_EMBY_URL_SETTING } from '../displaySettings.js'
 import { EmbyClient, EmbyError, resetEmbyCache } from '../emby.js'
 import { requireAdmin } from '../session.js'
 import { adminUsername, saveAdminCredentials, verifyAdmin } from '../admin.js'
 import {
   TMDB_API_KEY_SETTING,
   TMDB_READ_TOKEN_SETTING,
-  effectiveTmdbApiKey,
-  effectiveTmdbReadToken,
   tmdbConfigured,
-  tmdbSource,
+  tmdbCredentials,
 } from '../tmdbAuth.js'
 
 /** 面板设置优先，其次 .env */
@@ -30,11 +29,10 @@ function maskKey(key: string) {
 }
 
 function tmdbState() {
-  const key = effectiveTmdbApiKey()
-  const token = effectiveTmdbReadToken()
+  const { apiKey: key, readToken: token, source } = tmdbCredentials()
   return {
-    configured: Boolean(key || token),
-    source: tmdbSource(),
+    configured: source !== 'none',
+    source,
     apiKeySet: Boolean(key),
     apiKeyMasked: maskKey(key),
     readTokenSet: Boolean(token),
@@ -57,6 +55,11 @@ const saveBody = z.object({
 const testBody = z.object({
   baseUrl: baseSchema.optional(),
   apiKey: z.string().trim().max(300).optional(),
+})
+
+const displayBody = z.object({
+  embyPublicUrl: z.string().trim().max(300, '成员访问地址最多 300 个字符'),
+  libraryPosterSource: z.enum(LIBRARY_POSTER_SOURCES),
 })
 
 const tmdbBody = z.object({
@@ -114,10 +117,26 @@ export async function settingsRoutes(app: FastifyInstance) {
       adminUser: adminUsername(),
       tmdbConfigured: tmdbConfigured(),
       tmdb: tmdbState(),
+      ...displaySettings(),
     }
   })
 
-  // TMDB 凭据：求片搜索用，v3 API Key 或 v4 Read Token 二选一
+  // 仅影响展示，不触碰 Emby 连接参数，也不请求成员地址。
+  app.post('/api/admin/settings/display', { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = displayBody.safeParse(req.body ?? {})
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message || '展示设置不合法' })
+    const embyPublicUrl = normalizeMemberEmbyUrl(parsed.data.embyPublicUrl)
+    if (embyPublicUrl === null) {
+      return reply.code(400).send({ error: '请输入有效的 http:// 或 https:// 地址，不要包含账号、查询参数或片段' })
+    }
+    const { libraryPosterSource } = parsed.data
+    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?), (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(MEMBER_EMBY_URL_SETTING, embyPublicUrl, LIBRARY_POSTER_SOURCE_SETTING, libraryPosterSource)
+    audit('admin', 'settings.update', 'display', { embyPublicUrl, libraryPosterSource })
+    return { ok: true, embyPublicUrl, libraryPosterSource }
+  })
+
+  // TMDB 凭据：求片搜索与片库海报共用
   app.post('/api/admin/settings/tmdb', { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = tmdbBody.safeParse(req.body ?? {})
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message || '参数不合法' })
@@ -180,9 +199,10 @@ export async function settingsRoutes(app: FastifyInstance) {
       connected,
       detail,
       keyChanged: Boolean(newKey),
+      apiKeySet: Boolean(effectiveApiKey()),
       apiKeyMasked: maskKey(effectiveApiKey()),
       baseUrlSource: 'panel',
-      apiKeySource: 'panel',
+      apiKeySource: getSetting('emby_api_key') ? 'panel' : 'env',
     }
   })
 }

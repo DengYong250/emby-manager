@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { db, audit } from '../db.js'
+import { db, audit, writeTransaction } from '../db.js'
 import { emby, buildPolicy, getTemplatePolicy, EmbyError } from '../emby.js'
 import { inviteState, type InviteRow } from './invites.js'
 
@@ -51,18 +51,21 @@ export async function registerRoutes(app: FastifyInstance) {
         const base = await emby.getPolicy(created.Id)
         const tpl = await getTemplatePolicy()
         await emby.setPolicy(created.Id, buildPolicy(base, tpl))
+        writeTransaction(() => {
+          db.prepare('UPDATE invites SET used_count = used_count + 1 WHERE id = ?').run(invite.id)
+          // 用户列表可能已经同步了这条 Emby 账号；保留已有面板行，仅补上邀请码和备注。
+          db.prepare(`
+            INSERT INTO panel_users (emby_user_id, name, role, invite_code, invite_note) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(emby_user_id) DO UPDATE SET invite_code = excluded.invite_code, invite_note = excluded.invite_note
+          `).run(created.Id, created.Name, 'member', invite.code, invite.note?.trim() || null)
+          audit(username, 'register.success', created.Id, { invite: invite.code, ip: req.ip })
+        })
       } catch (e) {
         await emby.deleteUser(created.Id).catch(() => {})
         const detail = e instanceof EmbyError ? e.body.slice(0, 200) : String(e)
         app.log.error({ err: detail }, 'register.failed')
         return reply.code(502).send({ error: '账号配置失败，已回滚，请重试' })
       }
-
-      db.prepare('UPDATE invites SET used_count = used_count + 1 WHERE id = ?').run(invite.id)
-      db.prepare('INSERT INTO panel_users (emby_user_id, name, role, invite_code) VALUES (?, ?, ?, ?)').run(
-        created.Id, created.Name, 'member', invite.code,
-      )
-      audit(username, 'register.success', created.Id, { invite: invite.code, ip: req.ip })
 
       return { ok: true, name: created.Name, serverUrl: 'https://emby.dy250dy.top' }
     },

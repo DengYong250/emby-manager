@@ -1,0 +1,64 @@
+/* Keep the Finder card composition; all visual tokens come from the common theme. */
+.finder-board { container: finder-requests / inline-size; }
+
+.finder-board .movie-grid {
+  --request-poster-width: clamp(96px, 26.5cqi, 124px);
+  --request-card-gap: var(--space-3);
+  --request-card-pad: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.finder-board .card-main {
+  grid-template-columns: var(--request-poster-width) minmax(0, 1fr);
+  gap: var(--request-card-gap);
+  padding: var(--request-card-pad);
+}
+.finder-board .card-visual { align-self: start; width: auto; min-width: 0; }
+.finder-board .nudge-flag { top: auto; bottom: 6px; }
+.finder-board .card-copy h3 { font-size: 18px; }
+.finder-board .title-button { overflow-wrap: anywhere; }
+.finder-board .card-note > span { -webkit-line-clamp: 1; }
+.finder-board .card-bottom-meta { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.finder-board .card-footer { min-height: 56px; }
+.finder-board .requester-name { max-width: none; }
+
+@container finder-requests (min-width: 680px) {
+  .finder-board .movie-grid {
+    --request-poster-width: clamp(104px, 11cqi, 132px);
+    --request-card-gap: var(--space-4);
+    --request-card-pad: var(--space-4);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+}
+@media (min-width: 1024px) {
+  .finder-board .movie-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  /* The sidebar leaves less space for three cards on smaller desktop windows. */
+  @container finder-requests (width < 1060px) {
+    .finder-board .movie-grid {
+      --request-poster-width: clamp(80px, 10cqi, 112px);
+      --request-card-gap: var(--space-3);
+      --request-card-pad: var(--space-3);
+      gap: var(--space-3);
+    }
+    .finder-board .card-footer { flex-wrap: wrap; }
+    .finder-board .requester { flex: 1 0 88px; }
+    .finder-board .card-actions { margin-inline-start: auto; }
+  }
+}
+@media (max-width: 760px) {
+  .finder-board .plaza-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+  .finder-board .filter-controls { display: grid; grid-column: span 2; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+  .finder-board .sort-box { display: block; height: auto; padding: 0; border: 0; background: transparent; }
+  .finder-board .sort-box > svg { display: none; }
+  .finder-board .plaza-filters select {
+    width: 100%; height: var(--control-h); padding: 0 6px; border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-size: var(--type-meta);
+  }
+}
+@media (max-width: 365px) {
+  .finder-board .card-main { gap: var(--space-2); }
+  .finder-board .card-copy h3 { font-size: var(--type-heading); }
+  .finder-board .card-actions .btn { padding-inline: var(--space-2); }
+}

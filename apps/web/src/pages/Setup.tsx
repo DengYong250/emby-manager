@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../api'
 
-interface SetupStatus {
-  needsSetup: boolean
+type SetupStatus = { needsSetup: false } | {
+  needsSetup: true
   adminUser: string
   emby: { baseUrl: string; apiKeySet: boolean }
 }
@@ -116,13 +116,6 @@ export default function Setup() {
         <div className="split-hero">
           <h1>第一次见，<br />先配两件事。</h1>
           <p>这个面板不再依赖配置文件：管理员账号、Emby 地址和 API Key 都在这里填一次，之后存在面板自己的数据库里，随时能在设置页改。</p>
-          <ul className="split-shelf" aria-hidden="true">
-            <li><i /></li>
-            <li><i /></li>
-            <li><i /></li>
-            <li><i /></li>
-            <li><i /></li>
-          </ul>
         </div>
 
         <div className="split-meta">

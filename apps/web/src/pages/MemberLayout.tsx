@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -11,19 +11,19 @@ const NAV = [
   { to: "/wanted", label: "求片", icon: "requests", group: "互动" },
 ];
 
-const TITLES: Record<string, string> = {
-  "/overview": "概览",
-  "/library": "片库",
-  "/history": "观影记录",
-  "/wanted": "求片",
-};
-
 export default function MemberLayout() {
   const nav = useNavigate();
   const location = useLocation();
   const [me, setMe] = useState<{ name: string } | null>(null);
   const [embyOn, setEmbyOn] = useState(true);
   const [open, setOpen] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const menuBrand = useRef<HTMLAnchorElement>(null);
+
+  function closeMenu() {
+    setOpen(false);
+    menuToggle.current?.focus();
+  }
 
   useEffect(() => {
     void api<{ loggedIn: boolean; name: string }>("/api/me")
@@ -44,30 +44,37 @@ export default function MemberLayout() {
 
   useEffect(() => {
     if (!open) return;
+    const brand = menuBrand.current;
+    let frame = 0;
+    function focusDrawer() {
+      if (!brand?.isConnected) return;
+      // The mobile drawer cannot take focus until its visibility style has settled.
+      if (getComputedStyle(brand).visibility === "visible") brand.focus({ preventScroll: true });
+      else frame = requestAnimationFrame(focusDrawer);
+    }
+    focusDrawer();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") closeMenu();
     };
     document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
   }, [open]);
 
-  const title = TITLES[location.pathname] ?? "成员中心";
+  const page = NAV.find(({ to }) => to === location.pathname.replace(/\/+$/, ""));
 
   return (
     <div className={"shell" + (open ? " nav-open" : "")}>
-      <aside className="side">
-        <div className="side-brand">
-          <span className="brand-mark">EM</span>
-          <div>
-            <div className="brand-name">成员中心</div>
-            <div className="brand-sub">Emby Member</div>
-          </div>
-        </div>
+      <aside className="side" id="member-menu" onDragStart={(event) => event.preventDefault()}>
+        <Link to="/overview" className="side-brand side-brand-link" ref={menuBrand} onClick={() => { if (open) closeMenu(); }}>
+          <span className="brand-mark console-mark" aria-hidden="true" />
+          <span className="brand-name">Emby Console</span>
+        </Link>
 
         <nav className="side-nav">
           {NAV.map(({ to, label, icon, end, group }, i) => (
@@ -78,6 +85,7 @@ export default function MemberLayout() {
               <NavLink
                 to={to}
                 end={end}
+                onClick={() => { if (open) closeMenu(); }}
                 className={({ isActive }) => "side-link" + (isActive ? " active" : "")}
               >
                 <Icon name={icon} />
@@ -116,7 +124,7 @@ export default function MemberLayout() {
         </div>
       </aside>
 
-      {open && <button type="button" className="nav-scrim" aria-label="关闭菜单" onClick={() => setOpen(false)} />}
+      {open && <button type="button" className="nav-scrim" aria-label="关闭菜单" onClick={closeMenu} />}
 
       <div className="main">
         <header className="topbar">
@@ -124,15 +132,23 @@ export default function MemberLayout() {
             <button
               type="button"
               className="nav-toggle"
-              aria-label="打开菜单"
+              ref={menuToggle}
+              aria-label={open ? "关闭菜单" : "打开菜单"}
+              aria-controls="member-menu"
               aria-expanded={open}
               onClick={() => setOpen((v) => !v)}
             >
               <Icon name="menu" />
             </button>
-            <span className="crumb">成员中心</span>
-            <span className="crumb-sep">/</span>
-            <span className="topbar-title">{title}</span>
+            <nav className="topbar-crumbs" aria-label="当前位置">
+              <Link to="/overview" className="crumb">Emby Console</Link>
+              {page && (
+                <>
+                  <span className="crumb-sep" aria-hidden="true">/</span>
+                  <Link to={page.to} className="topbar-title" aria-current="page">{page.label}</Link>
+                </>
+              )}
+            </nav>
           </div>
           <div className="topbar-right">
             <ThemeToggle />

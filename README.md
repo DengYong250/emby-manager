@@ -12,7 +12,7 @@
 - 一键部署：一条 `docker run` 起来就能用，不填任何环境变量、不需要 `.env`
 - 首次初始化向导：打开面板先建管理员账号，顺手填 Emby 地址和 API Key，存进面板数据库
 - 管理员账号：设置页改账号名 / 密码，改完立即生效
-- 邀请码：一键生成 / 复制链接 / 作废，支持次数与有效期
+- 邀请码：生成、复制邀请码或链接、作废；可设置次数、有效期和用户备注。带备注的邀请码注册成功后，管理端用户页显示 `用户名(备注)`，登录名不变。
 - 自助注册：成员打开邀请链接，自己填用户名和密码，账号立即生效
 - 自动建号：注册时在 Emby 创建用户、设置密码、套用权限模板（默认开放全部媒体库）
 - 回滚：建号流程任一步失败会自动删除半成品账号，邀请码不消耗
@@ -160,10 +160,11 @@ emby-panel.dy250dy.top {
 
 管理端「设置」页：
 
-- **Emby 连接**：改地址 / API Key，先「测试连接」再「保存」，立即生效。
-- **TMDB（求片搜索）**：填 API Key（v3）或 Read Token（v4），二选一、Read Token 优先；保存后求片搜索立即可用。已经存过就留空表示不改，点「清除」可以删掉面板里保存的那份。
+- **Emby 连接**：修改面板实际连接的地址和 API Key，可先「测试连接」再「保存连接」，保存后立即生效。
+- **成员与片库**：单独设置「成员访问地址」，只在成员概览展示，不参与后端连接；留空隐藏。片库海报默认来自 Emby，也可切换为 **TMDB**（需配置凭据，且影片需在 Emby 中有 TMDB ID）。TMDB 模式下图片由浏览器直接向 TMDB CDN 加载，没有海报时显示占位图，不回退到 Emby；播放记录的图片不受此选项影响。
+- **TMDB 凭据**：填 API Key（v3）或 Read Token（v4），二选一、Read Token 优先。用于求片搜索和片库海报；留空字段表示不改，点「清除凭据」可以删掉面板里保存的那份。
 - **管理员账号**：输入当前密码后，可以改账号名或设新密码（至少 8 位）。改完下次登录用新账号。
-- **相关信息**：面板地址、配置来源（面板 / 旧 `.env`）、TMDB 凭据来源。
+- **系统信息**：面板地址、Emby 连接与 API Key 来源、TMDB 凭据来源。
 
 ## 环境变量（全部可选）
 
@@ -179,8 +180,9 @@ emby-panel.dy250dy.top {
 | `DEFAULT_INVITE_DAYS` | 邀请码默认有效期，默认 7 |
 | `RATE_LIMIT_MAX` | 全局每分钟请求上限，默认 1200；登录 30 次/15 分钟、注册 30 次/小时、求片 60 次/10 分钟，超限返回「操作太频繁，请 N 秒后再试」 |
 | `RATE_LIMIT_WINDOW` | 全局限流窗口，默认 `1 minute` |
-| `TMDB_API_KEY` / `TMDB_READ_TOKEN` | 可选，求片搜索用，二选一；面板设置页填过就不用设 |
+| `TMDB_API_KEY` / `TMDB_READ_TOKEN` | 可选，求片搜索和 TMDB 海报共用，二选一；面板设置页填过就不用设 |
 | `TMDB_API_BASE` | 可选，默认 `https://api.tmdb.org/3/` |
+| `EMBY_PUBLIC_URL` | 可选，成员概览的展示地址；不会用 `EMBY_BASE_URL` 回退，面板里保存空值则隐藏 |
 | `EMBY_TEMPLATE_USER` | 可选，新账号的权限模板用户，留空取第一个非管理员 |
 
 兼容旧部署：`EMBY_BASE_URL`、`EMBY_API_KEY`、`EMBY_PUBLIC_URL`、`ADMIN_USER`、`ADMIN_PASSWORD`、`PANEL_SECRET` 仍然会被读取，并作为面板未保存设置时的兜底。存在 `.env` 文件时也会加载，但它的优先级最低；新部署完全不需要它。
@@ -228,8 +230,13 @@ scripts/build.sh     构建脚本
 | POST | `/api/register` | 用邀请码建号（限流 10 次/小时） |
 | GET | `/api/admin/me` | 管理员会话信息 |
 | POST | `/api/admin/account` | 改管理员账号 / 密码（需当前密码） |
+| GET | `/api/admin/settings` | 读取连接、展示、凭据状态和账号设置（密钥不回显） |
+| POST | `/api/admin/settings/display` | 保存成员访问地址与片库海报源（`{embyPublicUrl, libraryPosterSource: 'emby' \| 'tmdb'}`） |
 | POST | `/api/admin/settings/tmdb` | 保存 / 清除 TMDB 凭据（`{apiKey|readToken}` 或 `{clear:true}`） |
 | GET | `/api/admin/overview` | 概览统计 |
+| GET | `/api/dashboard` / `/api/admin/dashboard` | 成员 / 管理员概览 |
+| GET | `/api/library` / `/api/admin/library` | 成员 / 管理员片库 |
+| GET | `/api/library/poster/:type/:id` | TMDB 模式下解析海报，重定向至 TMDB CDN |
 | GET/POST | `/api/admin/invites` | 邀请码列表 / 生成 |
 | POST | `/api/admin/invites/:id/revoke` | 作废邀请码 |
 | DELETE | `/api/admin/invites/:id` | 删除邀请码 |

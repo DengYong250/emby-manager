@@ -72,13 +72,12 @@ await evaluate(
 );
 
 const measure = `(() => {
-  const b = document.querySelector('.split-copy')?.getBoundingClientRect();
-  const f = document.querySelector('.split-form')?.getBoundingClientRect();
+  const card = document.querySelector('.access-card')?.getBoundingClientRect();
   const wrap = document.querySelector('.table-wrap');
   return {
     docOverflow: document.documentElement.scrollWidth > window.innerWidth,
     docW: document.documentElement.scrollWidth,
-    split: b && f ? [Math.round(b.width), Math.round(f.width)] : null,
+    accessCardWidth: card ? Math.round(card.width) : null,
     rows: document.querySelectorAll('tbody tr').length,
     wrapOverflow: wrap ? wrap.scrollWidth > wrap.clientWidth + 1 : null,
     lede: document.querySelector('.page-head .lede')?.textContent,

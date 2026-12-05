@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { audit, setSetting } from '../db.js'
 import { EmbyClient, EmbyError, resetEmbyCache } from '../emby.js'
 import { createSession, setSessionCookie } from '../session.js'
-import { adminUsername, saveAdminCredentials, setupDone } from '../admin.js'
+import { saveAdminCredentials, setupDone } from '../admin.js'
 import { effectiveApiKey, effectiveBaseUrl } from './settings.js'
 
 const httpUrl = z
@@ -38,11 +38,14 @@ function describeError(e: unknown) {
 
 export async function setupRoutes(app: FastifyInstance) {
   // 前端靠它决定是否跳初始化向导
-  app.get('/api/setup/status', async () => ({
-    needsSetup: !setupDone(),
-    adminUser: setupDone() ? adminUsername() : '',
-    emby: { baseUrl: effectiveBaseUrl(), apiKeySet: Boolean(effectiveApiKey()) },
-  }))
+  app.get('/api/setup/status', async () => {
+    if (setupDone()) return { needsSetup: false }
+    return {
+      needsSetup: true,
+      adminUser: '',
+      emby: { baseUrl: effectiveBaseUrl(), apiKeySet: Boolean(effectiveApiKey()) },
+    }
+  })
 
   // 初始化前可以先试连，别把错 Key 存进去
   app.post(

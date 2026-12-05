@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS panel_users (
   name          TEXT NOT NULL,
   role          TEXT NOT NULL DEFAULT 'member',
   invite_code   TEXT,
+  invite_note   TEXT,
   expires_at    TEXT,
   disabled      INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),

@@ -1,5 +1,5 @@
 import { config } from './config.js'
-import { effectiveTmdbApiKey, effectiveTmdbReadToken, tmdbConfigured } from './tmdbAuth.js'
+import { tmdbConfigured, tmdbCredentials } from './tmdbAuth.js'
 
 export class TmdbError extends Error {
   status: number
@@ -25,27 +25,52 @@ export interface Movie {
 interface CacheEntry { at: number; value: unknown }
 const cache = new Map<string, CacheEntry>()
 const pending = new Map<string, Promise<unknown>>()
+const posterPending = new Map<string, Promise<unknown>>()
+const waitingForPoster: Array<() => void> = []
+let activePosters = 0
 let pausedUntil = 0
 
-function cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
+function cached<T>(key: string, ttl: number, load: () => Promise<T>, jobs = pending): Promise<T> {
   const hit = cache.get(key)
-  if (hit) return Promise.resolve(hit.value as T)
-  const job = pending.get(key)
+  if (hit) {
+    cache.delete(key)
+    if (Date.now() - hit.at < ttl) {
+      cache.set(key, hit)
+      return Promise.resolve(hit.value as T)
+    }
+  }
+  const job = jobs.get(key)
   if (job) return job as Promise<T>
-  if (pending.size >= 16) return Promise.reject(new TmdbError(503, '搜索请求较多，请稍后再试'))
+  if (jobs.size >= (jobs === posterPending ? 80 : 16)) return Promise.reject(new TmdbError(503, 'TMDB 请求较多，请稍后再试'))
   const p = load()
     .then((value) => {
+      if (cache.size >= 1000) {
+        const oldest = cache.keys().next().value
+        if (oldest !== undefined) cache.delete(oldest)
+      }
       cache.set(key, { at: Date.now(), value })
       return value
     })
-    .finally(() => pending.delete(key))
-  pending.set(key, p)
+    .finally(() => jobs.delete(key))
+  jobs.set(key, p)
   return p
 }
 
+async function withPosterSlot<T>(load: () => Promise<T>): Promise<T> {
+  // Library browsing can bring dozens of image requests at once. Keep search slots separate.
+  if (activePosters < 8) activePosters++
+  else await new Promise<void>((resolve) => waitingForPoster.push(resolve))
+  try {
+    return await load()
+  } finally {
+    const next = waitingForPoster.shift()
+    if (next) next()
+    else activePosters--
+  }
+}
+
 async function read(path: string, params: Record<string, string> = {}): Promise<any> {
-  const token = effectiveTmdbReadToken()
-  const apiKey = effectiveTmdbApiKey()
+  const { readToken: token, apiKey } = tmdbCredentials()
   if (!token && !apiKey) throw new TmdbError(503, '还没有配置 TMDB 凭据，请管理员在面板「设置 → TMDB」里填 API Key 或 Read Token')
   if (Date.now() < pausedUntil) throw new TmdbError(503, 'TMDB 暂时限流，请稍后再试')
   const url = new URL(path, API)
@@ -76,6 +101,10 @@ async function read(path: string, params: Record<string, string> = {}): Promise<
   }
 }
 
+function posterUrl(path: unknown): string {
+  return typeof path === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path) ? IMAGE + path : ''
+}
+
 function pick(row: any, type: 'movie' | 'tv'): Movie | null {
   if (!row || !['movie', 'tv'].includes(type) || row.adult === true || !Number.isSafeInteger(row.id)) return null
   const isMovie = type === 'movie'
@@ -84,9 +113,7 @@ function pick(row: any, type: 'movie' | 'tv'): Movie | null {
   if (!title) return null
   const date = isMovie ? row.release_date : row.first_air_date
   const year = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Number(date.slice(0, 4)) : null
-  const rawPoster = typeof row.poster_path === 'string' ? row.poster_path : ''
-  const poster = /^\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(rawPoster) ? IMAGE + rawPoster : ''
-  return { movieKey: type + ':' + row.id, title, original: original || title, year, kind: isMovie ? 'movie' : 'series', poster }
+  return { movieKey: type + ':' + row.id, title, original: original || title, year, kind: isMovie ? 'movie' : 'series', poster: posterUrl(row.poster_path) }
 }
 
 export function parseMovieKey(key: string): { type: 'movie' | 'tv'; id: number } | null {
@@ -123,6 +150,17 @@ export async function tmdbResolve(movieKey: string): Promise<Movie | null> {
     if (row.id !== key.id) throw new TmdbError(502, 'TMDB 返回的影片编号不匹配，请重新选片')
     return pick(row, key.type)
   })
+}
+
+export async function tmdbPoster(movieKey: string): Promise<string> {
+  const key = parseMovieKey(movieKey)
+  if (!key) throw new TmdbError(400, '影片编号不合法')
+  return cached('poster:' + movieKey, 6 * 60 * 60000, () => withPosterSlot(async () => {
+    const row = await read(key.type + '/' + key.id)
+    if (!row) return ''
+    if (row.id !== key.id) throw new TmdbError(502, 'TMDB 返回的影片编号不匹配')
+    return posterUrl(row.poster_path)
+  }), posterPending)
 }
 
 export function tmdbReady(): boolean {

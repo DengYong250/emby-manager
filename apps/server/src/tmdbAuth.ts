@@ -4,21 +4,24 @@ import { getSetting } from './db.js'
 export const TMDB_API_KEY_SETTING = 'tmdb_api_key'
 export const TMDB_READ_TOKEN_SETTING = 'tmdb_read_token'
 
-/** 面板里保存的值优先，其次是 .env 里的旧配置 */
-export function effectiveTmdbApiKey(): string {
-  return (getSetting(TMDB_API_KEY_SETTING) || config.tmdbApiKey || '').trim()
+interface TmdbCredentials {
+  apiKey: string
+  readToken: string
+  source: 'panel' | 'env' | 'none'
 }
 
-export function effectiveTmdbReadToken(): string {
-  return (getSetting(TMDB_READ_TOKEN_SETTING) || config.tmdbToken || '').trim()
+/** Pick a source before choosing a token or key, so .env can't override panel credentials. */
+export function tmdbCredentials(): TmdbCredentials {
+  const apiKey = getSetting(TMDB_API_KEY_SETTING)?.trim() || ''
+  const readToken = getSetting(TMDB_READ_TOKEN_SETTING)?.trim() || ''
+  if (apiKey || readToken) return { apiKey, readToken, source: 'panel' }
+  return {
+    apiKey: config.tmdbApiKey,
+    readToken: config.tmdbToken,
+    source: config.tmdbApiKey || config.tmdbToken ? 'env' : 'none',
+  }
 }
 
 export function tmdbConfigured(): boolean {
-  return Boolean(effectiveTmdbReadToken() || effectiveTmdbApiKey())
-}
-
-export function tmdbSource(): 'panel' | 'env' | 'none' {
-  if (getSetting(TMDB_API_KEY_SETTING) || getSetting(TMDB_READ_TOKEN_SETTING)) return 'panel'
-  if (config.tmdbToken || config.tmdbApiKey) return 'env'
-  return 'none'
+  return tmdbCredentials().source !== 'none'
 }

@@ -34,7 +34,7 @@ export function inviteState(row: InviteRow): 'available' | 'used_up' | 'expired'
 }
 
 const createBody = z.object({
-  note: z.string().max(120).optional(),
+  note: z.string().trim().max(120).optional(),
   maxUses: z.number().int().min(1).max(50).default(1),
   expiresInDays: z.number().int().min(1).max(365).default(7),
 })
@@ -60,7 +60,7 @@ export async function inviteRoutes(app: FastifyInstance) {
       code = newCode()
     }
     const expiresAt = new Date(Date.now() + expiresInDays * 86400_000).toISOString()
-    db.prepare('INSERT INTO invites (code, max_uses, expires_at, note) VALUES (?, ?, ?, ?)').run(code, maxUses, expiresAt, note ?? null)
+    db.prepare('INSERT INTO invites (code, max_uses, expires_at, note) VALUES (?, ?, ?, ?)').run(code, maxUses, expiresAt, note || null)
     audit('admin', 'invite.create', code, { maxUses, expiresInDays })
     const row = db.prepare('SELECT * FROM invites WHERE code = ?').get(code) as unknown as InviteRow
     return { ...row, state: inviteState(row), url: config.publicUrl + '/join/' + row.code }

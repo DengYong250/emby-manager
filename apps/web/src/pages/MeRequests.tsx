@@ -5,18 +5,19 @@ import { EmptyState } from '../components/EmptyState'
 import { Icon } from '../components/Icon'
 import {
   AddDialog,
+  AddRequestButton,
   KindSort,
   RequestCard,
   RequestDialog,
   SearchField,
   StatusFilter,
-  TicketButton,
   countByStatus,
   filterRows,
   sortRows,
   type SortKey,
   type StatusKey,
 } from '../components/plaza'
+import './request-board.css'
 
 const PAGE = 9
 
@@ -104,10 +105,9 @@ export default function MeRequests() {
   }
 
   return (
-    <div className="plaza-page">
+    <div className="plaza-page finder-board">
       <header className="plaza-head">
         <div className="plaza-heading">
-          <span className="plaza-eyebrow">Requests</span>
           <h1 className="plaza-title">求片广场</h1>
           <p className="plaza-lede">
             {rows ? '共 ' + total + ' 条求片 · ' + counts.pending + ' 条待处理。' : '正在读取求片…'}
@@ -120,7 +120,7 @@ export default function MeRequests() {
             placeholder="搜片名、成员或 TMDB"
             label="搜索已有求片"
           />
-          <TicketButton onClick={() => setAddOpen(true)} />
+          <AddRequestButton onClick={() => setAddOpen(true)} />
         </div>
       </header>
 

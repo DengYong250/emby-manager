@@ -61,7 +61,14 @@ const viewport = (width, height, mobile = false) =>
 
 
 await send('Page.enable'); await send('Runtime.enable'); await viewport(1440,1000);
-const measure = `(() => ({ docOverflow: document.documentElement.scrollWidth > window.innerWidth, split: (() => { const b=document.querySelector('.split-copy')?.getBoundingClientRect(); const f=document.querySelector('.split-form')?.getBoundingClientRect(); return b&&f?[Math.round(b.width),Math.round(f.width)]:null })(), h1: document.querySelector('h1')?.textContent }))()`;
+const measure = `(() => {
+  const card = document.querySelector('.access-card')?.getBoundingClientRect();
+  return {
+    docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    cardWidth: card ? Math.round(card.width) : null,
+    h1: document.querySelector('.access-title')?.textContent,
+  };
+})()`;
 for (const [n,p] of [['29-join','/join']]) { await send('Page.navigate',{url:BASE+p}); await sleep(900); console.log(n, JSON.stringify(await evaluate(measure))); await shot(n); }
 await viewport(390,844,true); await send('Page.navigate',{url:BASE+'/join'}); await sleep(900); console.log('join mobile', JSON.stringify(await evaluate(measure))); await shot('29-join-mobile');
 ws.close(); chrome.kill(); process.exit(0);

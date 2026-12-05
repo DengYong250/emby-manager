@@ -17,6 +17,7 @@ export interface Member {
   lastSeenAt: string | null
   lastLogin: string | null
   inviteCode: string | null
+  inviteNote: string | null
   online: boolean
   nowPlaying: string | null
 }
@@ -86,14 +87,16 @@ export default function Users() {
     r.online || (!!r.lastSeenAt && Date.now() - new Date(r.lastSeenAt).getTime() < WEEK)
   const adminCount = (rows || []).filter((r) => r.isAdmin).length
   const activeCount = (rows || []).filter(active).length
+  const search = query.trim().toLowerCase()
   const visible = (rows || []).filter((r) => {
     if (tab === 'admin' && !r.isAdmin) return false
     if (tab === 'active' && !active(r)) return false
-    return !query || r.name.toLowerCase().includes(query.toLowerCase())
+    return !search || r.name.toLowerCase().includes(search) || r.inviteNote?.toLowerCase().includes(search)
   })
 
   return (
     <div className="page plaza-page">
+      <div className="page-head"><h1>用户</h1></div>
       <div className="board-tools plaza-filters" aria-label="成员筛选">
         <div className="filter-strip" role="group" aria-label="按成员类型筛选">
           {([
@@ -113,7 +116,7 @@ export default function Users() {
           ))}
         </div>
         <div className="plaza-filters-search">
-          <SearchField value={query} onChange={setQuery} placeholder="搜索成员名" label="搜索成员" />
+          <SearchField value={query} onChange={setQuery} placeholder="搜索用户名或备注" label="搜索成员" />
           <button className="btn btn-ghost btn-sm" onClick={load}>刷新</button>
         </div>
       </div>
@@ -137,6 +140,7 @@ export default function Users() {
         <div className="member-grid">
           {visible.map((u) => {
             const a = avatar(u.name)
+            const note = u.inviteNote ? `(${u.inviteNote})` : ''
             const st = u.disabled
               ? { label: u.expired ? '到期停用' : '已停用', cls: 'tag-warn' }
               : u.expired
@@ -147,8 +151,10 @@ export default function Users() {
                 <div className="member-top">
                   <span className={'avatar lg hue-' + a.hue + (u.online ? ' on' : '')} aria-hidden="true">{a.char}</span>
                   <div className="member-id">
-                    <span className="member-name" title={u.name}>
-                      {u.name}
+                    <span className="member-name" title={u.name + note}>
+                      <span className="member-name-text">
+                        {u.name}{note && <span className="member-note">{note}</span>}
+                      </span>
                       {u.isAdmin && <em className="admin-chip">管理员</em>}
                       {!u.hasPassword && <em className="muted-chip">无密码</em>}
                     </span>
@@ -160,13 +166,8 @@ export default function Users() {
                 </div>
                 <span className={'tag member-tag ' + st.cls}>{st.label}</span>
                 <div className="member-now">
-                  {u.nowPlaying ? (
-                    <><Icon name="plays" size={14} /> 正在看 {u.nowPlaying}</>
-                  ) : u.lastSeenAt ? (
-                    <><Icon name="clock" size={14} /> 最后活跃 {fmt(u.lastSeenAt)}</>
-                  ) : (
-                    <><Icon name="clock" size={14} /> 从未登录</>
-                  )}
+                  <Icon name={u.nowPlaying ? 'plays' : 'clock'} size={14} />
+                  <span>{u.nowPlaying ? '正在看 ' + u.nowPlaying : u.lastSeenAt ? '最后活跃 ' + fmt(u.lastSeenAt) : '从未登录'}</span>
                 </div>
                 <div className="member-actions">
                   {u.isAdmin ? (

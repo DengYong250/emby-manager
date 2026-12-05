@@ -1,0 +1,102 @@
+/* Shared visual system for access, member and admin pages. */
+:root {
+  color-scheme: light;
+  --paper: #faf9f8;
+  --chrome: #fdfcf9;
+  --surface: #fff;
+  --surface-2: #f3f2ef;
+  --surface-3: #ecebe6;
+  --ink: #152031;
+  --ink-2: #344254;
+  --muted: #586473;
+  --muted-2: #626f7d;
+  --line: #e4e2dc;
+  --line-strong: #d2d5cf;
+  --action: #192435;
+  --action-hover: #324357;
+  --action-text: #fff;
+  --accent: #496d88;
+  --accent-ink: #3e5a73;
+  --accent-soft: #eaf0f5;
+  --focus-ring: 0 0 0 3px var(--accent-soft);
+  --ok: #24704f;
+  --ok-ink: #24704f;
+  --ok-soft: #e5f3eb;
+  --warn-ink: #875910;
+  --warn-soft: #faf0d9;
+  --danger: #a43036;
+  --danger-soft: #faeeed;
+  --catalog-ink: #1d514b;
+  --catalog-soft: #e3efed;
+  --art: #e7ecf0;
+  --art-ink: #536979;
+  --scrim: rgb(17 24 34 / 0.54);
+  --shadow-sm: 0 1px 2px rgb(21 32 49 / 0.045);
+  --shadow-md: 0 16px 48px rgb(17 24 34 / 0.20);
+  --sans: system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --type-page: clamp(24px, 2.2vw, 30px);
+  --type-heading: 16px;
+  --type-body: 14px;
+  --type-control: 13px;
+  --type-meta: 12px;
+  --r: 18px;
+  --r-sm: 10px;
+  --r-xs: 6px;
+  --r-pill: 999px;
+  --control-h: 40px;
+  --control-sm: 34px;
+  --side-w: 228px;
+  --topbar-h: 64px;
+  --page-gutter: clamp(24px, 2.5vw, 40px);
+  --page-max: 1480px;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --paper: #13171d;
+  --chrome: #191e25;
+  --surface: #1d232b;
+  --surface-2: #252d37;
+  --surface-3: #2b3541;
+  --ink: #eef3f9;
+  --ink-2: #d0dbe8;
+  --muted: #b2becd;
+  --muted-2: #9eacbf;
+  --line: #353f4c;
+  --line-strong: #546274;
+  --action: #cbdcea;
+  --action-hover: #e0ebf4;
+  --action-text: #192435;
+  --accent: #8fb8d9;
+  --accent-ink: #bbd7ee;
+  --accent-soft: #283d50;
+  --ok: #84c6a2;
+  --ok-ink: #a4d9bb;
+  --ok-soft: #233b31;
+  --warn-ink: #edc581;
+  --warn-soft: #3d3021;
+  --danger: #ffabb0;
+  --danger-soft: #402a30;
+  --catalog-ink: #b4dbd4;
+  --catalog-soft: #223a39;
+  --art: #283441;
+  --art-ink: #a5b8ca;
+  --scrim: rgb(7 10 14 / 0.68);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.14);
+  --shadow-md: 0 16px 48px rgb(0 0 0 / 0.46);
+}
+
+@media (max-width: 1024px) {
+  :root { --page-gutter: 20px; --topbar-h: 60px; }
+}
+
+@media (max-width: 760px) {
+  :root { --page-gutter: 16px; --type-page: 24px; --control-h: 44px; --control-sm: 40px; }
+}

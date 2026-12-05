@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { Icon } from "../components/Icon";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -31,6 +31,7 @@ export default function AdminLayout() {
   const [embyOn, setEmbyOn] = useState(true);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     void api<{ username: string; emby: boolean }>("/api/admin/me")
@@ -69,14 +70,15 @@ export default function AdminLayout() {
 
   return (
     <div className={"shell" + (open ? " nav-open" : "")}>
-      <aside className="side">
-        <div className="side-brand">
-          <span className="brand-mark">DY</span>
-          <div>
-            <div className="brand-name">DY 影库</div>
-            <div className="brand-sub">Console</div>
-          </div>
-        </div>
+      <aside className="side" onDragStart={(event) => event.preventDefault()}>
+        <Link to="/admin" className="side-brand side-brand-link" onClick={() => {
+          if (!open) return;
+          setOpen(false);
+          menuToggle.current?.focus();
+        }}>
+          <span className="brand-mark console-mark" aria-hidden="true" />
+          <span className="brand-name">Emby Console</span>
+        </Link>
 
         <nav className="side-nav">
           {NAV.map(({ to, label, icon, end, group }, i) => (
@@ -124,15 +126,18 @@ export default function AdminLayout() {
             <button
               type="button"
               className="nav-toggle"
-              aria-label="打开菜单"
+              ref={menuToggle}
+              aria-label={open ? "关闭菜单" : "打开菜单"}
               aria-expanded={open}
               onClick={() => setOpen((v) => !v)}
             >
               <Icon name="menu" />
             </button>
-            <span className="crumb">控制台</span>
-            <span className="crumb-sep">/</span>
-            <span className="topbar-title">{title}</span>
+            <nav className="topbar-crumbs" aria-label="当前位置">
+              <Link to="/admin" className="crumb">Emby Console</Link>
+              <span className="crumb-sep" aria-hidden="true">/</span>
+              <span className="topbar-title" aria-current="page">{title}</span>
+            </nav>
           </div>
           <div className="topbar-right">
             <ThemeToggle />

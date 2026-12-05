@@ -10,6 +10,7 @@ interface PanelRow {
   name: string
   role: string
   invite_code: string | null
+  invite_note: string | null
   expires_at: string | null
   disabled: number
   created_at: string
@@ -22,6 +23,7 @@ function panelByEmbyId(id: string): PanelRow | undefined {
 
 /** 给每个非管理员 Emby 用户补一条面板记录，返回合并后的成员列表 */
 export async function listUsers() {
+  const { id: lastKnownId } = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM panel_users').get() as { id: number }
   const [embyUsers, sessions] = await Promise.all([
     emby.users(),
     emby.sessions().catch(() => []),
@@ -37,11 +39,11 @@ export async function listUsers() {
     }
   }
 
-  // 清理孤儿行：Emby 里已经不存在的账号
+  // 只清理查询前已有的行，避免旧的 Emby 快照误删查询期间注册的用户。
   const ids = embyUsers.map((u) => u.Id)
   if (ids.length > 0) {
     const marks = ids.map(() => '?').join(',')
-    db.prepare('DELETE FROM panel_users WHERE emby_user_id IS NOT NULL AND emby_user_id NOT IN (' + marks + ')').run(...ids)
+    db.prepare('DELETE FROM panel_users WHERE id <= ? AND emby_user_id IS NOT NULL AND emby_user_id NOT IN (' + marks + ')').run(lastKnownId, ...ids)
   }
 
   const playing = new Map<string, string>()
@@ -66,6 +68,7 @@ export async function listUsers() {
         lastSeenAt: row?.last_seen_at ?? u.LastActivityDate ?? null,
         lastLogin: u.LastLoginDate ?? null,
         inviteCode: row?.invite_code ?? null,
+        inviteNote: row?.invite_note?.trim() || null,
         online: nowPlaying !== null,
         nowPlaying,
       }

@@ -31,7 +31,7 @@ export const config = {
   host: env.HOST || '0.0.0.0',
   dataDir: env.DATA_DIR || path.join(PKG_ROOT, 'data'),
   embyBaseUrl: (env.EMBY_BASE_URL || 'http://127.0.0.1:8096').replace(/\/$/, ''),
-  embyPublicUrl: (env.EMBY_PUBLIC_URL || env.EMBY_BASE_URL || '').replace(/\/$/, ''),
+  embyPublicUrl: (env.EMBY_PUBLIC_URL || '').trim(),
   embyApiKey: env.EMBY_API_KEY || '',
   embyTemplateUser: env.EMBY_TEMPLATE_USER || '',
   adminUser: (env.ADMIN_USER || 'dy').trim(),

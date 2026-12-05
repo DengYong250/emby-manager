@@ -255,20 +255,18 @@ export function SearchField({
   )
 }
 
-export function TicketButton({ onClick }: { onClick: () => void }) {
+export function AddRequestButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
-      className="add-request"
+      className="btn add-request"
       onClick={onClick}
       aria-haspopup="dialog"
       aria-keyshortcuts="Control+K Meta+K"
       title="在 TMDB 搜片并添加求片（Ctrl + K）"
     >
-      <span className="ticket-stub" aria-hidden="true">
-        <Icon name="plus" size={18} />
-      </span>
-      <span className="ticket-label">添加求片</span>
+      <Icon name="plus" size={17} />
+      添加求片
     </button>
   )
 }
@@ -305,10 +303,10 @@ export function TmdbChip({ movieKey }: { movieKey: string | null }) {
       target="_blank"
       rel="noopener noreferrer"
       title={'在 TMDB 打开 ' + movieKey}
-      aria-label={'在 TMDB 打开（新窗口）'}
+      aria-label={'在 TMDB 打开 #' + id.id + '（新窗口）'}
     >
       <span>TMDB</span>
-      <span className="catalog-id-num">{id.id}</span>
+      <span className="catalog-id-num">#{id.id}</span>
       <Icon name="external" size={10} />
     </a>
   )
@@ -409,15 +407,6 @@ export function RequestCard({
             <>
               <button
                 type="button"
-                className="btn progress-btn"
-                onClick={onOpen}
-                aria-label={'查看《' + row.title + '》的处理进度'}
-              >
-                <Icon name="clock" size={14} />
-                进度
-              </button>
-              <button
-                type="button"
                 className={'btn support-btn' + (row.mineSupport ? ' sent' : '')}
                 disabled={row.status !== 'pending' || row.mineSupport || busy}
                 title={row.status !== 'pending' ? '这条求片已经结束了' : row.mineSupport ? '你已经在同求名单里' : '把我计入想看人数'}
@@ -425,6 +414,15 @@ export function RequestCard({
               >
                 <Icon name={row.mineSupport ? 'check' : 'plus'} size={14} />
                 {row.mineSupport ? '已同求' : '同求'}
+              </button>
+              <button
+                type="button"
+                className="btn progress-btn"
+                onClick={onOpen}
+                aria-label={'查看《' + row.title + '》的处理进度'}
+              >
+                <Icon name="clock" size={14} />
+                进度
               </button>
             </>
           )}
@@ -565,12 +563,12 @@ export function Dialog({
   )
 }
 
-function HistoryList({ row, events }: { row: RequestRow; events: RequestEvent[] }) {
+function RequestHistory({ status, events }: { status: RequestRow['status']; events: RequestEvent[] }) {
   if (!events.length) return <p className="history-empty">还没有处理记录。</p>
   return (
     <ol className="history-list">
       {events.map((e, i) => {
-        const tone = e.kind === 'nudge' ? 'pending' : e.status || row.status
+        const tone = e.kind === 'nudge' ? 'pending' : e.status || status
         const title =
           e.kind === 'create' ? '已提交求片' : e.kind === 'nudge' ? '催了一下' : '更新为「' + statusLabel(e.status) + '」'
         return (
@@ -817,7 +815,7 @@ export function RequestDialog({
           <h4>处理记录</h4>
           <span className="history-count num">{events.length} 条</span>
         </div>
-        {loading && !events.length ? <p className="history-empty">正在读取处理记录…</p> : <HistoryList row={row} events={events} />}
+        {loading && !events.length ? <p className="history-empty">正在读取处理记录…</p> : <RequestHistory status={row.status} events={events} />}
       </section>
 
       {tmdb && !admin && (

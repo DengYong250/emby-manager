@@ -1,362 +1,357 @@
-import { useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { api, ApiError, type DisplaySettings } from '../api'
+import { Icon } from '../components/Icon'
 
-interface SettingsData {
+const ENDPOINT = '/api/admin/settings'
+
+interface EmbySettingsData {
   baseUrl: string
   baseUrlSource: 'panel' | 'env'
   apiKeySet: boolean
   apiKeyMasked: string
   apiKeySource: 'panel' | 'env'
+}
+
+interface TmdbSettingsData {
+  configured: boolean
+  source: 'panel' | 'env' | 'none'
+  apiKeySet: boolean
+  apiKeyMasked: string
+  readTokenSet: boolean
+  readTokenMasked: string
+}
+
+interface SettingsData extends EmbySettingsData, DisplaySettings {
   panelUrl: string
   adminUser: string
-  tmdbConfigured: boolean
-  tmdb?: {
-    configured: boolean
-    source: 'panel' | 'env' | 'none'
-    apiKeySet: boolean
-    apiKeyMasked: string
-    readTokenSet: boolean
-    readTokenMasked: string
-  }
+  tmdb: TmdbSettingsData
 }
 
-interface TestOk {
-  ok: boolean
-  baseUrl: string
-  name: string
-  version: string
-  os: string
+type Feedback = { tone: 'ok' | 'error'; text: string } | null
+type Update = (patch: Partial<SettingsData>) => void
+
+function post<T>(path: string, body: unknown) {
+  return api<T>(path, { method: 'POST', body: JSON.stringify(body) })
 }
 
-export default function Settings() {
-  const [data, setData] = useState<SettingsData | null>(null)
-  const [baseUrl, setBaseUrl] = useState('')
+function errorText(error: unknown, fallback: string) {
+  return error instanceof ApiError ? error.message : fallback
+}
+
+function Result({ feedback }: { feedback: Feedback }) {
+  if (!feedback) return null
+  return <div className={`alert alert-${feedback.tone}`} role={feedback.tone === 'error' ? 'alert' : 'status'}>{feedback.text}</div>
+}
+
+function SettingsCard({ id, icon, title, description, meta, children }: {
+  id: string
+  icon: string
+  title: string
+  description: string
+  meta?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="settings-card" id={id} aria-labelledby={`${id}-title`}>
+      <div className="settings-card-head">
+        <span className="settings-card-icon"><Icon name={icon} size={19} /></span>
+        <div>
+          <h2 id={`${id}-title`}>{title}</h2>
+          <p>{description}</p>
+        </div>
+        {meta && <div className="settings-card-meta">{meta}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function EmbySettings({ data, update }: { data: EmbySettingsData; update: Update }) {
+  const [baseUrl, setBaseUrl] = useState(data.baseUrl)
   const [apiKey, setApiKey] = useState('')
   const [busy, setBusy] = useState<'test' | 'save' | null>(null)
-  const [ok, setOk] = useState('')
-  const [error, setError] = useState('')
-  const [curPwd, setCurPwd] = useState('')
-  const [newUser, setNewUser] = useState('')
-  const [newPwd, setNewPwd] = useState('')
-  const [acctBusy, setAcctBusy] = useState(false)
-  const [acctOk, setAcctOk] = useState('')
-  const [acctError, setAcctError] = useState('')
-  const [tmdbKey, setTmdbKey] = useState('')
-  const [tmdbToken, setTmdbToken] = useState('')
-  const [tmdbBusy, setTmdbBusy] = useState(false)
-  const [tmdbOk, setTmdbOk] = useState('')
-  const [tmdbError, setTmdbError] = useState('')
+  const [feedback, setFeedback] = useState<Feedback>(null)
 
-  async function load() {
+  async function send(mode: 'test' | 'save') {
+    if (busy || !baseUrl.trim()) return
+    setFeedback(null)
+    setBusy(mode)
+    const body = { baseUrl, apiKey: apiKey.trim() || undefined }
     try {
-      const r = await api<SettingsData>('/api/admin/settings')
-      setData(r)
-      setBaseUrl(r.baseUrl)
+      if (mode === 'test') {
+        const r = await post<{ name: string; version: string; os: string }>(ENDPOINT + '/test', body)
+        setFeedback({ tone: 'ok', text: `连接成功：${r.name} · Emby ${r.version}${r.os ? ' · ' + r.os : ''}` })
+      } else {
+        const { connected, detail, keyChanged, ...saved } = await post<EmbySettingsData & {
+          connected: boolean; detail: string; keyChanged: boolean
+        }>(ENDPOINT, body)
+        update(saved)
+        setBaseUrl(saved.baseUrl)
+        setApiKey('')
+        setFeedback(connected
+          ? { tone: 'ok', text: '已保存，连接正常：' + detail + (keyChanged ? ' · API Key 已更新' : '') }
+          : { tone: 'error', text: '已保存，但目前连不上：' + detail })
+      }
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
-    }
-  }
-
-  useEffect(() => { load() }, [])
-
-  async function test() {
-    setOk('')
-    setError('')
-    setBusy('test')
-    try {
-      const r = await api<TestOk>('/api/admin/settings/test', {
-        method: 'POST',
-        body: JSON.stringify({ baseUrl, apiKey: apiKey.trim() || undefined }),
-      })
-      setOk('连接成功：' + r.name + ' · Emby ' + r.version + (r.os ? ' · ' + r.os : ''))
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '测试失败')
+      setFeedback({ tone: 'error', text: errorText(e, mode === 'test' ? '测试失败' : '保存失败') })
     } finally {
       setBusy(null)
-    }
-  }
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault()
-    setOk('')
-    setError('')
-    setBusy('save')
-    try {
-      const r = await api<{ ok: boolean; connected: boolean; detail: string; keyChanged: boolean }>('/api/admin/settings', {
-        method: 'POST',
-        body: JSON.stringify({ baseUrl, apiKey: apiKey.trim() || undefined }),
-      })
-      setApiKey('')
-      await load()
-      if (r.connected) setOk('已保存，连接正常：' + r.detail + (r.keyChanged ? ' · API Key 已更新' : ''))
-      else setError('已保存，但目前连不上：' + r.detail)
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '保存失败')
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  async function saveAccount(e: React.FormEvent) {
-    e.preventDefault()
-    setAcctOk('')
-    setAcctError('')
-    setAcctBusy(true)
-    try {
-      const r = await api<{ ok: boolean; adminUser: string }>('/api/admin/account', {
-        method: 'POST',
-        body: JSON.stringify({
-          currentPassword: curPwd,
-          username: newUser.trim() || undefined,
-          newPassword: newPwd || undefined,
-        }),
-      })
-      setCurPwd('')
-      setNewUser('')
-      setNewPwd('')
-      await load()
-      setAcctOk('已保存，下次登录用 ' + r.adminUser)
-    } catch (e) {
-      setAcctError(e instanceof ApiError ? e.message : '保存失败')
-    } finally {
-      setAcctBusy(false)
-    }
-  }
-
-  async function saveTmdb(e: React.FormEvent) {
-    e.preventDefault()
-    setTmdbOk('')
-    setTmdbError('')
-    setTmdbBusy(true)
-    try {
-      await api('/api/admin/settings/tmdb', {
-        method: 'POST',
-        body: JSON.stringify({ apiKey: tmdbKey.trim() || undefined, readToken: tmdbToken.trim() || undefined }),
-      })
-      setTmdbKey('')
-      setTmdbToken('')
-      await load()
-      setTmdbOk('已保存，求片搜索现在可以用 TMDB 了')
-    } catch (e) {
-      setTmdbError(e instanceof ApiError ? e.message : '保存失败')
-    } finally {
-      setTmdbBusy(false)
-    }
-  }
-
-  async function clearTmdb() {
-    if (!window.confirm('清除面板里保存的 TMDB 凭据？如果 .env 里还有旧配置，会继续用那一份。')) return
-    setTmdbOk('')
-    setTmdbError('')
-    setTmdbBusy(true)
-    try {
-      await api('/api/admin/settings/tmdb', { method: 'POST', body: JSON.stringify({ clear: true }) })
-      setTmdbKey('')
-      setTmdbToken('')
-      await load()
-      setTmdbOk('已清除面板里保存的 TMDB 凭据')
-    } catch (e) {
-      setTmdbError(e instanceof ApiError ? e.message : '清除失败')
-    } finally {
-      setTmdbBusy(false)
     }
   }
 
   return (
-    <div className="page">
+    <SettingsCard id="settings-emby" icon="stack" title="Emby 连接" description="面板用这个地址读取媒体和管理用户。"
+      meta={<span className={`tag ${data.apiKeySet ? 'tag-ok' : 'tag-dead'}`}>{data.apiKeySet ? 'Key 已配置' : 'Key 未配置'}</span>}>
+      <form className="settings-form" onSubmit={(event) => { event.preventDefault(); void send('save') }}>
+        <label className="field">
+          <span>Emby 连接地址</span>
+          <input type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://emby:8096"
+            autoComplete="off" spellCheck={false} required maxLength={300} disabled={busy !== null} />
+        </label>
+        <label className="field">
+          <span>API Key</span>
+          <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
+            placeholder={data.apiKeySet ? '已配置 ' + data.apiKeyMasked : '输入 Emby API Key'}
+            autoComplete="new-password" spellCheck={false} maxLength={300} disabled={busy !== null} />
+        </label>
+        <p className="settings-hint">在 Emby 后台「设置 → 高级 → API 密钥」创建。已有密钥时留空不改。</p>
+        <Result feedback={feedback} />
+        <div className="settings-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => void send('test')} disabled={busy !== null || !baseUrl.trim()}>
+            {busy === 'test' ? '测试中…' : '测试连接'}
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy !== null || !baseUrl.trim()}>
+            {busy === 'save' ? '保存中…' : '保存连接'}
+          </button>
+        </div>
+      </form>
+    </SettingsCard>
+  )
+}
+
+function MemberSettings({ data, tmdbReady, update }: { data: DisplaySettings; tmdbReady: boolean; update: Update }) {
+  const [address, setAddress] = useState(data.embyPublicUrl)
+  const [source, setSource] = useState(data.libraryPosterSource)
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback>(null)
+  const changed = address.trim() !== data.embyPublicUrl || source !== data.libraryPosterSource
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    setFeedback(null)
+    setBusy(true)
+    try {
+      const { embyPublicUrl, libraryPosterSource } = await post<DisplaySettings>(ENDPOINT + '/display', {
+        embyPublicUrl: address.trim(), libraryPosterSource: source,
+      })
+      update({ embyPublicUrl, libraryPosterSource })
+      setAddress(embyPublicUrl)
+      setSource(libraryPosterSource)
+      setFeedback({ tone: 'ok', text: '已保存展示设置，Emby 连接不受影响。' })
+    } catch (e) {
+      setFeedback({ tone: 'error', text: errorText(e, '保存失败') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingsCard id="settings-display" icon="library" title="成员与片库" description="控制成员看到的地址和片库海报。">
+      <form className="settings-form" onSubmit={save}>
+        <label className="field">
+          <span>成员访问地址</span>
+          <input type="url" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://watch.example.com"
+            autoComplete="off" spellCheck={false} maxLength={300} aria-describedby="settings-address-hint" disabled={busy} />
+        </label>
+        <p id="settings-address-hint" className="settings-hint">仅在成员概览展示，留空则隐藏。这里的地址不会用于连接 Emby。</p>
+        <fieldset className="settings-source" disabled={busy} aria-describedby="settings-poster-hint">
+          <legend>片库海报来源</legend>
+          <div className="settings-source-options">
+            {(['emby', 'tmdb'] as const).map((value) => (
+              <label key={value} className="settings-source-option" data-selected={source === value}>
+                <input type="radio" name="library-poster-source" value={value} checked={source === value} onChange={() => setSource(value)} />
+                <span><strong>{value === 'emby' ? 'Emby' : 'TMDB'}</strong><small>{value === 'emby' ? '使用库内海报' : '直接从 TMDB 加载'}</small></span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <p id="settings-poster-hint" className="settings-hint">
+          {source === 'tmdb'
+            ? tmdbReady
+              ? '没有 TMDB 海报时显示占位图，不回退到 Emby。'
+              : <>请先<a href="#settings-tmdb">配置 TMDB 凭据</a>；否则片库只显示占位图。</>
+            : '此选项同时用于成员和管理端片库，不影响播放记录。'}
+        </p>
+        <Result feedback={feedback} />
+        <div className="settings-actions">
+          <button type="submit" className="btn btn-primary" disabled={busy || !changed}>{busy ? '保存中…' : '保存展示设置'}</button>
+        </div>
+      </form>
+    </SettingsCard>
+  )
+}
+
+function TmdbSettings({ data, update }: { data: TmdbSettingsData; update: Update }) {
+  const [apiKey, setApiKey] = useState('')
+  const [readToken, setReadToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback>(null)
+
+  async function send(clear: boolean) {
+    if (clear && !window.confirm('清除面板里保存的 TMDB 凭据？如果 .env 里还有旧配置，会继续用那一份。')) return
+    setFeedback(null)
+    setBusy(true)
+    try {
+      const saved = await post<TmdbSettingsData>(ENDPOINT + '/tmdb', clear ? { clear: true } : {
+        apiKey: apiKey.trim() || undefined, readToken: readToken.trim() || undefined,
+      })
+      update({ tmdb: saved })
+      setApiKey('')
+      setReadToken('')
+      setFeedback({ tone: 'ok', text: clear ? '已清除面板里保存的 TMDB 凭据。' : '已保存 TMDB 凭据。' })
+    } catch (e) {
+      setFeedback({ tone: 'error', text: errorText(e, clear ? '清除失败' : '保存失败') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingsCard id="settings-tmdb" icon="film" title="TMDB 凭据" description="求片搜索与 TMDB 海报共用。"
+      meta={<span className={`tag ${data.configured ? 'tag-ok' : 'tag-dead'}`}>{data.configured ? '已配置' : '未配置'}</span>}>
+      <form className="settings-form" onSubmit={(event) => { event.preventDefault(); void send(false) }}>
+        <label className="field">
+          <span>API Key（v3）</span>
+          <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
+            placeholder={data.apiKeySet ? '已配置 ' + data.apiKeyMasked : '输入 API Key'}
+            autoComplete="new-password" spellCheck={false} maxLength={200} disabled={busy} />
+        </label>
+        <label className="field">
+          <span>Read Token（v4）</span>
+          <input type="password" value={readToken} onChange={(e) => setReadToken(e.target.value)}
+            placeholder={data.readTokenSet ? '已配置 ' + data.readTokenMasked : '输入 API 读访问令牌'}
+            autoComplete="new-password" spellCheck={false} maxLength={1000} disabled={busy} />
+        </label>
+        <p className="settings-hint">填一项即可；有 Read Token 时优先使用它。已保存的值留空不改。</p>
+        <Result feedback={feedback} />
+        <div className="settings-actions">
+          {data.source === 'panel' && <button type="button" className="btn btn-ghost" onClick={() => void send(true)} disabled={busy}>清除凭据</button>}
+          <button type="submit" className="btn btn-primary" disabled={busy || (!apiKey.trim() && !readToken.trim())}>
+            {busy ? '处理中…' : '保存凭据'}
+          </button>
+        </div>
+      </form>
+    </SettingsCard>
+  )
+}
+
+function AccountSettings({ username, update }: { username: string; update: Update }) {
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newUser, setNewUser] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback>(null)
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    setFeedback(null)
+    setBusy(true)
+    try {
+      const { adminUser } = await post<{ adminUser: string }>('/api/admin/account', {
+        currentPassword, username: newUser.trim() || undefined, newPassword: newPassword || undefined,
+      })
+      update({ adminUser })
+      setCurrentPassword('')
+      setNewUser('')
+      setNewPassword('')
+      setFeedback({ tone: 'ok', text: '已保存，下次登录使用账号 ' + adminUser + '。' })
+    } catch (e) {
+      setFeedback({ tone: 'error', text: errorText(e, '保存失败') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingsCard id="settings-account" icon="shield" title="管理员账号" description="修改账号名或登录密码。">
+      <form className="settings-form" onSubmit={save}>
+        <label className="field">
+          <span>当前密码</span>
+          <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
+            autoComplete="current-password" placeholder="确认当前管理员密码" required disabled={busy} />
+        </label>
+        <div className="settings-field-pair">
+          <label className="field">
+            <span>新账号名</span>
+            <input value={newUser} onChange={(e) => setNewUser(e.target.value)} placeholder={username}
+              autoComplete="off" spellCheck={false} minLength={2} maxLength={32} disabled={busy} />
+          </label>
+          <label className="field">
+            <span>新密码</span>
+            <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password" placeholder="至少 8 位" minLength={8} maxLength={128} disabled={busy} />
+          </label>
+        </div>
+        <p className="settings-hint">只填要更改的项目，其余留空。</p>
+        <Result feedback={feedback} />
+        <div className="settings-actions">
+          <button type="submit" className="btn btn-primary" disabled={busy || !currentPassword || (!newUser.trim() && !newPassword)}>
+            {busy ? '保存中…' : '保存账号'}
+          </button>
+        </div>
+      </form>
+    </SettingsCard>
+  )
+}
+
+const sourceName = (source: string) => source === 'panel' ? '面板设置' : source === 'env' ? '.env（旧配置）' : '未配置'
+
+export default function Settings() {
+  const [data, setData] = useState<SettingsData | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api<SettingsData>(ENDPOINT, { signal: controller.signal })
+      .then(setData)
+      .catch((e) => { if (!controller.signal.aborted) setError(errorText(e, '加载设置失败')) })
+    return () => controller.abort()
+  }, [attempt])
+
+  const update: Update = (patch) => setData((current) => current ? { ...current, ...patch } : current)
+
+  return (
+    <div className="settings-page">
       <div className="page-head">
-        <h1>把面板接到你的库上。</h1>
-        <p className="lede">Emby 连接、TMDB 凭据和管理员账号都存在面板自己的数据库里，保存后立即生效，不用改任何配置文件。</p>
+        <h1>设置</h1>
+        <p className="lede">管理 Emby 连接、成员与片库显示，以及管理员账号。</p>
       </div>
-
-      <div className="settings-grid">
-      <div className="section">
-        <div className="section-head">
-          <h2>Emby 连接</h2>
-          {data && (
-            <span className={'tag ' + (data.apiKeySet ? 'tag-ok' : 'tag-dead')}>
-              {data.apiKeySet ? 'Key 已配置' : 'Key 未配置'}
-            </span>
-          )}
+      {data ? (
+        <div className="settings-grid">
+          <EmbySettings data={data} update={update} />
+          <MemberSettings data={data} tmdbReady={data.tmdb.configured} update={update} />
+          <TmdbSettings data={data.tmdb} update={update} />
+          <AccountSettings username={data.adminUser} update={update} />
+          <section className="settings-summary" aria-labelledby="settings-summary-title">
+            <div className="settings-summary-head">
+              <h2 id="settings-summary-title">系统信息</h2>
+              {/^https?:\/\//i.test(data.baseUrl) && (
+                <a className="btn btn-ghost btn-sm" href={data.baseUrl} target="_blank" rel="noreferrer">打开 Emby <Icon name="external" size={14} /></a>
+              )}
+            </div>
+            <dl>
+              <div><dt>面板地址</dt><dd className="mono">{data.panelUrl || '未设置'}</dd></div>
+              <div><dt>Emby 连接 / API Key 来源</dt><dd>{sourceName(data.baseUrlSource)} / {data.apiKeySet ? sourceName(data.apiKeySource) : '未配置'}</dd></div>
+              <div><dt>TMDB 凭据来源</dt><dd>{sourceName(data.tmdb.source)}</dd></div>
+            </dl>
+          </section>
         </div>
-
-        <form className="settings-form" onSubmit={save}>
-          <label className="field">
-            <span>Emby 地址</span>
-            <input
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://emby.example.com"
-              autoComplete="off"
-              spellCheck={false}
-              required
-            />
-          </label>
-
-          <label className="field">
-            <span>API Key</span>
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={data?.apiKeySet ? '已配置 ' + data.apiKeyMasked + '，留空表示不修改' : '还没有配置'}
-              autoComplete="new-password"
-              spellCheck={false}
-            />
-          </label>
-          {data && <div className="form-note">
-            <span className={'tag ' + (data.apiKeySource === 'panel' ? 'tag-ok' : 'tag-dead')}>
-              {data.apiKeySource === 'panel' ? '来自面板' : '来自 .env（旧配置）'}
-            </span>
-            <span className="tiny muted">Key 存在服务端数据库，不回显明文。</span>
-          </div>}
-
-          {ok && <div className="alert alert-ok">{ok}</div>}
-          {error && <div className="alert alert-error">{error}</div>}
-
-          <div className="settings-actions">
-            <button type="button" className="btn btn-ghost" onClick={test} disabled={busy !== null || !baseUrl.trim()}>
-              {busy === 'test' ? '测试中…' : '测试连接'}
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={busy !== null || !baseUrl.trim()}>
-              {busy === 'save' ? '保存中…' : '保存'}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      <div className="section">
-        <div className="section-head">
-          <h2>TMDB（求片搜索）</h2>
-          {data?.tmdb && (
-            <span className={'tag ' + (data.tmdb.configured ? 'tag-ok' : 'tag-dead')}>
-              {data.tmdb.configured ? '已配置' : '未配置'}
-            </span>
-          )}
+      ) : error ? (
+        <div className="alert alert-error" role="alert">
+          {error} <button className="btn btn-ghost btn-sm" onClick={() => { setError(''); setAttempt((n) => n + 1) }}>重试</button>
         </div>
-        <form className="settings-form" onSubmit={saveTmdb}>
-          <label className="field">
-            <span>API Key（v3）</span>
-            <input
-              type="password"
-              value={tmdbKey}
-              onChange={(e) => setTmdbKey(e.target.value)}
-              placeholder={data?.tmdb?.apiKeySet ? '已配置 ' + data.tmdb.apiKeyMasked + '，留空表示不修改' : 'TMDB 后台 → 设置 → API → API Key (v3 auth)'}
-              autoComplete="new-password"
-              spellCheck={false}
-            />
-          </label>
-          <label className="field">
-            <span>Read Token（v4）</span>
-            <input
-              type="password"
-              value={tmdbToken}
-              onChange={(e) => setTmdbToken(e.target.value)}
-              placeholder={data?.tmdb?.readTokenSet ? '已配置 ' + data.tmdb.readTokenMasked + '，留空表示不修改' : 'TMDB 后台 → 设置 → API → API 读访问令牌 (v4 auth)'}
-              autoComplete="new-password"
-              spellCheck={false}
-            />
-          </label>
-          <div className="form-note">
-            <span className="tiny muted">两个填一个就行，Read Token 优先。密钥存在服务端数据库，不回显明文。</span>
-          </div>
-          {tmdbOk && <div className="alert alert-ok">{tmdbOk}</div>}
-          {tmdbError && <div className="alert alert-error">{tmdbError}</div>}
-          <div className="settings-actions">
-            {data?.tmdb?.source === 'panel' && (
-              <button type="button" className="btn btn-ghost" onClick={clearTmdb} disabled={tmdbBusy}>
-                清除
-              </button>
-            )}
-            <button type="submit" className="btn btn-primary" disabled={tmdbBusy || (!tmdbKey.trim() && !tmdbToken.trim())}>
-              {tmdbBusy ? '保存中…' : '保存'}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      <div className="section">
-        <div className="section-head">
-          <h2>管理员账号</h2>
-          <span className="sub">{data?.adminUser || '—'}</span>
-        </div>
-        <form className="settings-form" onSubmit={saveAccount}>
-          <label className="field">
-            <span>当前密码</span>
-            <input
-              type="password"
-              value={curPwd}
-              onChange={(e) => setCurPwd(e.target.value)}
-              placeholder="改账号或密码前先确认身份"
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          <label className="field">
-            <span>新账号名（留空不改）</span>
-            <input
-              value={newUser}
-              onChange={(e) => setNewUser(e.target.value)}
-              placeholder={data?.adminUser || ''}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </label>
-          <label className="field">
-            <span>新密码（留空不改）</span>
-            <input
-              type="password"
-              value={newPwd}
-              onChange={(e) => setNewPwd(e.target.value)}
-              placeholder="至少 8 位"
-              autoComplete="new-password"
-            />
-          </label>
-          {acctOk && <div className="alert alert-ok">{acctOk}</div>}
-          {acctError && <div className="alert alert-error">{acctError}</div>}
-          <div className="settings-actions">
-            <button type="submit" className="btn btn-primary" disabled={acctBusy || !curPwd || (!newUser.trim() && !newPwd)}>
-              {acctBusy ? '保存中…' : '保存账号'}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      <div className="settings-side">
-      <div className="section">
-        <div className="section-head">
-          <h2>相关信息</h2>
-          <span className="sub">只读</span>
-        </div>
-        <div className="facts facts-1">
-          <div className="fact">
-            <div className="k">面板地址</div>
-            <div className="v mono">{data?.panelUrl || '—'}</div>
-          </div>
-          <div className="fact">
-            <div className="k">配置来源</div>
-            <div className="v">{data ? (data.baseUrlSource === 'panel' ? '面板设置' : '.env 文件（旧配置）') : '—'}</div>
-          </div>
-          <div className="fact">
-            <div className="k">TMDB（求片搜索）</div>
-            <div className="v">{data?.tmdb ? (data.tmdb.configured ? (data.tmdb.source === 'panel' ? '已配置（面板）' : '已配置（.env）') : '未配置') : '—'}</div>
-          </div>
-        </div>
-        {data?.baseUrl && (
-          <a className="btn btn-ghost btn-sm settings-open" href={data.baseUrl} target="_blank" rel="noreferrer">
-            打开 Emby 网页版 ↗
-          </a>
-        )}
-      </div>
-
-      <div className="section">
-        <div className="section-head">
-          <h2>API Key 在哪</h2>
-        </div>
-        <p className="setting-tip">Emby 后台 → 设置 → 高级 → API 密钥 → 新建。填进这里后，面板与求片海报都会用它。</p>
-      </div>
-      </div>
-      </div>
+      ) : <p className="muted" role="status">正在读取设置…</p>}
     </div>
   )
 }

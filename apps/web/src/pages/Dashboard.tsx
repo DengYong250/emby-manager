@@ -31,7 +31,7 @@ export default function Dashboard({ base = '/api/admin', member = false }: { bas
   if (error && !data) return <div className="alert alert-error">{error}</div>
   if (!data) return <p className="muted tiny">正在读取服务器状态…</p>
 
-  const address = data.server?.embyPublicUrl || data.server?.embyUrl || ''
+  const address = member ? data.embyPublicUrl : data.server?.embyUrl ?? ''
 
   async function copy(text: string, key: string) {
     if (!text) return
@@ -45,7 +45,8 @@ export default function Dashboard({ base = '/api/admin', member = false }: { bas
   return (
     <>
       <div className="page-head">
-        <h1>{data.sessions.watching > 0 ? data.sessions.watching + ' 个人正在看片。' : '现在没有人看片。'}</h1>
+        <h1>{member ? '概览' : '请求总览'}</h1>
+        <p className="lede">{data.sessions.watching > 0 ? data.sessions.watching + ' 个人正在看片。' : '现在没有人看片。'}</p>
       </div>
 
       <div className="media-strip">
@@ -101,21 +102,18 @@ export default function Dashboard({ base = '/api/admin', member = false }: { bas
                 <div className="fact"><div className="k">版本</div><div className="v num">{data.server?.version || '—'}</div></div>
                 <div className="fact"><div className="k">系统</div><div className="v">{data.server?.os || '—'}</div></div>
                 <div className="fact"><div className="k">接口延迟</div><div className="v num">{data.latencyMs} ms</div></div>
-              </>
-            )}
-            {!member && (
-              <>
                 <div className="fact"><div className="k">面板成员</div><div className="v num">{data.panel.members} 人</div></div>
-                <div className="fact"><div className="k">转码会话</div><div className="v num">{data.sessions.transcoding} 个</div></div>
               </>
             )}
           </div>
-          <div className="server-line">
-            <span className="mono">{address || '—'}</span>
-            <button className="btn btn-ghost btn-sm" onClick={() => copy(address, 'emby')} disabled={!address}>
-              {copied === 'emby' ? '已复制' : '复制'}
-            </button>
-          </div>
+          {(!member || address) && (
+            <div className="server-line">
+              <span className="mono" title={address || undefined}>{address || '—'}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => copy(address, 'emby')} disabled={!address}>
+                {copied === 'emby' ? '已复制' : '复制'}
+              </button>
+            </div>
+          )}
           {!member && (
             <div className="server-line">
               <span className="mono">{data.server?.panelUrl || '—'}</span>

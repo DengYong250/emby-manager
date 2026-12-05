@@ -107,14 +107,14 @@ for (const path of pages) {
   console.log(JSON.stringify(r));
 }
 
-// login split layout
+// Login card layout
 await send("Page.navigate", { url: BASE + "/login" });
 await sleep(900);
-const split = await evaluate(`(() => {
+const access = await evaluate(`(() => {
   const box = (s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { w: Math.round(r.width), l: Math.round(r.left), t: Math.round(r.top) }; };
-  return { split: box('.split'), copy: box('.split-copy'), form: box('.split-form'), formCol: box('.form-col'), brand: box('.split-brand'), h1: (document.querySelector('.split-hero h1')||{}).textContent };
+  return { card: box('.access-card'), form: box('.access-form'), brand: box('.access-brand'), h1: document.querySelector('.access-title')?.textContent };
 })()`);
-console.log("login:", JSON.stringify(split));
+console.log("login:", JSON.stringify(access));
 
 // mobile drawer
 await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

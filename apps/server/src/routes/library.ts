@@ -1,13 +1,17 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { requireAdmin, requireMember } from '../session.js'
 import { config } from '../config.js'
 import { db } from '../db.js'
+import { displaySettings, libraryPosterSource } from '../displaySettings.js'
 import { emby, type EmbySession } from '../emby.js'
+import { parseMovieKey, tmdbPoster, tmdbReady } from '../tmdb.js'
 import { effectiveBaseUrl } from './settings.js'
 
 interface EmbyItem {
   Id: string
   Name: string
+  ProviderIds?: Record<string, string>
   Type: string
   ProductionYear?: number
   RunTimeTicks?: number
@@ -15,6 +19,26 @@ interface EmbyItem {
   ImageTags?: Record<string, string>
   ParentId?: string
   SeriesName?: string
+}
+
+function movieKeyOf(it: EmbyItem): string | null {
+  const type = it.Type === 'Movie' ? 'movie' : it.Type === 'Series' ? 'tv' : null
+  if (!type) return null
+  const tmdbId = Object.entries(it.ProviderIds || {}).find(([name]) => name.toLowerCase() === 'tmdb')?.[1]
+  const key = type + ':' + String(tmdbId ?? '').trim()
+  return parseMovieKey(key) ? key : null
+}
+
+// Only issue poster lookups for titles returned by Emby, not arbitrary TMDB IDs.
+const posterSigningKey = randomBytes(32)
+
+function posterSignature(movieKey: string) {
+  return createHmac('sha256', posterSigningKey).update(movieKey).digest('base64url')
+}
+
+function validPosterSignature(movieKey: string, sig: unknown): boolean {
+  return typeof sig === 'string' && /^[\w-]{43}$/.test(sig) &&
+    timingSafeEqual(Buffer.from(sig), Buffer.from(posterSignature(movieKey)))
 }
 
 function ticksToMin(ticks?: number): number | null {
@@ -62,8 +86,8 @@ function watchRow(s: EmbySession) {
 }
 
 export async function libraryRoutes(app: FastifyInstance) {
-  // 概览：正在观看、服务器线路、媒体库规模。管理员与成员同一套数据，只是路径不同
-  const dashboard = async (_req: FastifyRequest, reply: FastifyReply) => {
+  // 成员概览只提供设置的展示地址，从不返回面板连接 Emby 的地址。
+  const dashboard = (adminView: boolean) => async (_req: FastifyRequest, reply: FastifyReply) => {
     const started = Date.now()
     let info: { Version: string; ServerName: string; OperatingSystem: string; Id: string } | null = null
     let sessions: EmbySession[] = []
@@ -80,11 +104,11 @@ export async function libraryRoutes(app: FastifyInstance) {
       if (s.status === 'fulfilled') sessions = s.value
       if (c.status === 'fulfilled') counts = c.value
       if (l.status === 'fulfilled') libs = l.value
-      if (i.status === 'rejected' && s.status === 'rejected') {
+      if (adminView && i.status === 'rejected' && s.status === 'rejected') {
         return reply.code(502).send({ error: '无法连接 Emby 服务器' })
       }
     } catch {
-      return reply.code(502).send({ error: '无法连接 Emby 服务器' })
+      if (adminView) return reply.code(502).send({ error: '无法连接 Emby 服务器' })
     }
     const watched = sessions.filter((s) => s.NowPlayingItem).map(watchRow)
     const pending = db.prepare("SELECT COUNT(*) AS n FROM media_requests WHERE status = 'pending'").get() as { n: number }
@@ -99,16 +123,14 @@ export async function libraryRoutes(app: FastifyInstance) {
     return {
       online: Boolean(info),
       latencyMs: Date.now() - started,
+      embyPublicUrl: displaySettings().embyPublicUrl,
       server: info
         ? {
             name: info.ServerName,
             version: info.Version,
             os: info.OperatingSystem,
             id: info.Id,
-            embyUrl: effectiveBaseUrl(),
-            // 成员在客户端里填的地址，可能是反代域名而不是面板直连的内网地址
-            embyPublicUrl: config.embyPublicUrl || effectiveBaseUrl(),
-            panelUrl: config.publicUrl,
+            ...(adminView && { embyUrl: effectiveBaseUrl(), panelUrl: config.publicUrl }),
           }
         : null,
       watching: watched,
@@ -138,15 +160,16 @@ export async function libraryRoutes(app: FastifyInstance) {
       },
     }
   }
-  for (const p of ['/api/admin/dashboard', '/api/dashboard']) {
-    app.get(p, { preHandler: requireMember }, dashboard)
-  }
+  app.get('/api/admin/dashboard', { preHandler: requireAdmin }, dashboard(true))
+  app.get('/api/dashboard', { preHandler: requireMember }, dashboard(false))
 
   // 片库：媒体库清单 + 最近入库的片子
   const libraryList = async (req: FastifyRequest, reply: FastifyReply) => {
     const q = req.query as { library?: string; q?: string; start?: string; limit?: string }
-    const start = Math.max(0, Number(q.start) || 0)
-    const limit = Math.min(120, Math.max(12, Number(q.limit) || 60))
+    const start = Math.max(0, Math.trunc(Number(q.start)) || 0)
+    const limit = Math.min(120, Math.max(12, Math.trunc(Number(q.limit)) || 60))
+    const posterSource = libraryPosterSource()
+    const tmdbConfigured = posterSource === 'tmdb' && tmdbReady()
     let libs: Array<{ Name: string; ItemId: string; CollectionType?: string }> = []
     try {
       libs = await emby.libraries()
@@ -182,7 +205,7 @@ export async function libraryRoutes(app: FastifyInstance) {
       SortOrder: 'Descending',
       StartIndex: String(start),
       Limit: String(limit),
-      Fields: 'ProductionYear,RunTimeTicks,CommunityRating',
+      Fields: 'ProductionYear,RunTimeTicks,CommunityRating' + (posterSource === 'tmdb' ? ',ProviderIds' : ''),
     })
     if (q.library) params.set('ParentId', q.library)
     if (q.q) { params.delete('SortBy'); params.delete('SortOrder'); params.set('SearchTerm', q.q); params.set('SortName', 'SortName') }
@@ -198,43 +221,63 @@ export async function libraryRoutes(app: FastifyInstance) {
       return reply.code(502).send({ error: '读取媒体列表失败' })
     }
 
-    // 同一部片可能是多版本条目（Name + 年份 + 类型相同），只保留一条，优先有片长的
+    // 同名同年版本归为一部，优先保留当前海报源能取到图片的版本。
+    const priority = (it: EmbyItem) =>
+      (posterSource === 'tmdb' && movieKeyOf(it) ? 4 : 0) +
+      (posterSource === 'emby' && it.ImageTags?.Primary ? 4 : 0) +
+      (it.RunTimeTicks ? 1 : 0)
     const fetched = items.length
-    const rawTotal = total
-    const unique: EmbyItem[] = []
-    const seen = new Map<string, number>()
+    const unique = new Map<string, EmbyItem>()
     for (const it of items) {
       const key = (it.Type || '') + '|' + it.Name + '|' + (it.ProductionYear ?? '')
-      const at = seen.get(key)
-      if (at === undefined) {
-        seen.set(key, unique.length)
-        unique.push(it)
-      } else if (!unique[at].RunTimeTicks && it.RunTimeTicks) {
-        unique[at] = it
-      }
+      const previous = unique.get(key)
+      if (!previous || priority(it) > priority(previous)) unique.set(key, it)
     }
-
-    const hasMore = fetched > 0 && start + fetched < rawTotal
+    const hasMore = fetched > 0 && start + fetched < total
     return {
       libraries,
+      posterSource,
+      tmdbConfigured,
       // 没有下一页时用去重后的真实条数，避免把多版本条目算进总数
-      total: hasMore ? rawTotal : start + unique.length,
+      total: hasMore ? total : start + unique.size,
       hasMore,
       nextStart: start + fetched,
-      items: unique.slice(0, limit).map((it) => ({
-        id: it.Id,
-        name: it.Name,
-        type: it.Type,
-        year: it.ProductionYear ?? null,
-        rating: it.CommunityRating ?? null,
-        runtimeMin: ticksToMin(it.RunTimeTicks),
-        poster: it.ImageTags?.Primary ? '/api/img/' + it.Id + '?h=320' : null,
-      })),
+      items: [...unique.values()].slice(0, limit).map((it) => {
+        const movieKey = tmdbConfigured ? movieKeyOf(it) : null
+        return {
+          id: it.Id,
+          name: it.Name,
+          type: it.Type,
+          year: it.ProductionYear ?? null,
+          rating: it.CommunityRating ?? null,
+          runtimeMin: ticksToMin(it.RunTimeTicks),
+          poster: posterSource === 'tmdb'
+            ? (movieKey ? `/api/library/poster/${movieKey.replace(':', '/')}?sig=${posterSignature(movieKey)}` : null)
+            : (it.ImageTags?.Primary ? '/api/img/' + it.Id + '?h=320' : null),
+        }
+      }),
     }
   }
-  for (const p of ['/api/admin/library', '/api/library']) {
-    app.get(p, { preHandler: requireMember }, libraryList)
-  }
+  app.get('/api/admin/library', { preHandler: requireAdmin }, libraryList)
+  app.get('/api/library', { preHandler: requireMember }, libraryList)
+
+  // TMDB 模式下按需查询海报地址，图片字节由浏览器直接向 TMDB CDN 获取。
+  app.get('/api/library/poster/:type/:id', { preHandler: requireMember }, async (req, reply) => {
+    const { type, id } = req.params as { type: string; id: string }
+    const movieKey = type + ':' + id
+    if (!parseMovieKey(movieKey)) return reply.code(400).send({ error: '影片编号不合法' })
+    if (libraryPosterSource() !== 'tmdb' || !tmdbReady()) return reply.code(404).send({ error: 'TMDB 海报未启用' })
+    if (!validPosterSignature(movieKey, (req.query as { sig?: unknown }).sig)) {
+      return reply.code(404).send({ error: '没有海报' })
+    }
+    try {
+      const url = await tmdbPoster(movieKey)
+      if (!url) return reply.header('cache-control', 'private, max-age=300').code(404).send({ error: '没有海报' })
+      return reply.header('cache-control', 'private, max-age=21600').redirect(url)
+    } catch {
+      return reply.header('cache-control', 'no-store').code(503).send({ error: '暂时无法读取 TMDB 海报' })
+    }
+  })
 
   // 海报代理：浏览器不直连 Emby，避免把 API Key 暴露到前端
   app.get('/api/img/:id', { preHandler: requireMember }, async (req, reply) => {

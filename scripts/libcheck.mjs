@@ -69,15 +69,15 @@ await evaluate(
 await send("Page.navigate", { url: BASE + "/admin/library" });
 await sleep(2200);
 
-const measure = `(() => { const grid = document.querySelector('.poster-grid'); return {
-  cards: document.querySelectorAll('.poster-grid .pick').length,
+const measure = `(() => { const grid = document.querySelector('.library-grid'); return {
+  cards: document.querySelectorAll('.library-grid article.library-card').length,
   cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
-  status: document.querySelector('.lib-status')?.innerText.replace(/\\s+/g, ' ').trim(),
+  status: document.querySelector('.library-summary')?.innerText.replace(/\\s+/g, ' ').trim(),
   empty: !!document.querySelector('.empty'),
   more: !!document.querySelector('.load-more button'),
   overflow: document.documentElement.scrollWidth > window.innerWidth,
-  firstTitle: document.querySelector('.pick-title')?.textContent,
-  rate: document.querySelectorAll('.pick-rate').length,
+  firstTitle: document.querySelector('.library-title')?.textContent,
+  tmdbLinks: document.querySelectorAll('.library-tmdb').length,
 } })()`;
 console.log("initial:", JSON.stringify(await evaluate(measure)));
 await shot("18-library");
@@ -88,14 +88,13 @@ console.log("afterMore:", JSON.stringify(await evaluate(measure)), "clicked:", c
 await shot("19-library-more");
 
 // 搜索
-await evaluate(`(() => { const i = document.querySelector('.lib-tools .filter-input'); i.focus(); return true })()`);
+await evaluate(`(() => { const i = document.querySelector('.library-search input'); i.focus(); return true })()`);
 await send("Input.insertText", { text: "封神" });
 await sleep(2200);
 console.log("search:", JSON.stringify(await evaluate(measure)));
 await shot("20-library-search");
 
 await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-await evaluate(`(() => { const i = document.querySelector('.lib-tools .filter-input'); i.value=''; i.dispatchEvent(new Event('input', { bubbles: true })); return true })()`);
 await send("Page.navigate", { url: BASE + "/admin/library" });
 await sleep(2200);
 console.log("mobile:", JSON.stringify(await evaluate(measure)));

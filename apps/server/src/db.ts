@@ -20,6 +20,7 @@ const SCHEMA = [
   '  name TEXT NOT NULL,',
   '  role TEXT NOT NULL DEFAULT \'member\',',
   '  invite_code TEXT,',
+  '  invite_note TEXT,',
   '  expires_at TEXT,',
   '  disabled INTEGER NOT NULL DEFAULT 0,',
   '  created_at TEXT NOT NULL DEFAULT (datetime(\'now\')),',
@@ -117,10 +118,23 @@ db.exec('PRAGMA journal_mode = WAL')
 db.exec('PRAGMA foreign_keys = ON')
 db.exec(SCHEMA)
 
-// 轻量迁移：给老库补上求片需要的列（node:sqlite 没有 IF NOT EXISTS for columns）
-function ensureColumn(table: string, column: string, decl: string) {
+export function writeTransaction(write: () => void): void {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    write()
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+// SQLite 的 ADD COLUMN 不支持 IF NOT EXISTS。
+function ensureColumn(table: string, column: string, decl: string): boolean {
   const cols = db.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name: string }>
-  if (!cols.some((c) => c.name === column)) db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + decl)
+  if (cols.some((c) => c.name === column)) return false
+  db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + decl)
+  return true
 }
 ensureColumn('media_requests', 'catalog_key', 'TEXT')
 ensureColumn('media_requests', 'original', 'TEXT')
@@ -128,6 +142,18 @@ ensureColumn('media_requests', 'kind', 'TEXT')
 ensureColumn('media_requests', 'poster', 'TEXT')
 ensureColumn('media_requests', 'version', 'INTEGER NOT NULL DEFAULT 1')
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_media_catalog ON media_requests(catalog_key) WHERE catalog_key IS NOT NULL')
+
+// 升级时只回填一次，且不把后来重用同一码的备注归到旧用户上。
+writeTransaction(() => {
+  if (!ensureColumn('panel_users', 'invite_note', 'TEXT')) return
+  db.exec(`
+    UPDATE panel_users
+    SET invite_note = NULLIF(TRIM(invites.note), '')
+    FROM invites
+    WHERE invites.code = panel_users.invite_code AND invites.note IS NOT NULL
+      AND julianday(invites.created_at) <= julianday(panel_users.created_at)
+  `)
+})
 
 export function audit(actor: string, action: string, target: string, detail: unknown) {
   db.prepare('INSERT INTO audit_log (actor, action, target, detail) VALUES (?, ?, ?, ?)').run(

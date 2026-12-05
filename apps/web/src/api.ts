@@ -118,7 +118,8 @@ export interface PendingItem {
 export interface DashboardData {
   online: boolean
   latencyMs: number
-  server: { name: string; version: string; os: string; id: string; embyUrl: string; embyPublicUrl?: string; panelUrl: string } | null
+  embyPublicUrl: string
+  server: { name: string; version: string; os: string; id: string; embyUrl?: string; panelUrl?: string } | null
   watching: WatchRow[]
   pending: PendingItem[]
   sessions: { total: number; watching: number; paused: number; transcoding: number }
@@ -133,6 +134,13 @@ export interface LibraryFolder {
   count: number | null
 }
 
+export type LibraryPosterSource = 'emby' | 'tmdb'
+
+export interface DisplaySettings {
+  embyPublicUrl: string
+  libraryPosterSource: LibraryPosterSource
+}
+
 export interface LibraryItem {
   id: string
   name: string
@@ -145,6 +153,8 @@ export interface LibraryItem {
 
 export interface LibraryData {
   libraries: LibraryFolder[]
+  posterSource: LibraryPosterSource
+  tmdbConfigured: boolean
   total: number
   hasMore: boolean
   nextStart: number

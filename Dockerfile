@@ -19,6 +19,7 @@ COPY apps/web/index.html apps/web/index.html
 COPY apps/web/tsconfig.json apps/web/tsconfig.json
 COPY apps/server/tsconfig.json apps/server/tsconfig.json
 COPY apps/web/src apps/web/src
+COPY apps/web/public apps/web/public
 COPY apps/server/src apps/server/src
 COPY scripts/build.sh scripts/build.sh
 RUN sh scripts/build.sh
