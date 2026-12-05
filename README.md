@@ -161,8 +161,9 @@ emby-panel.dy250dy.top {
 管理端「设置」页：
 
 - **Emby 连接**：改地址 / API Key，先「测试连接」再「保存」，立即生效。
+- **TMDB（求片搜索）**：填 API Key（v3）或 Read Token（v4），二选一、Read Token 优先；保存后求片搜索立即可用。已经存过就留空表示不改，点「清除」可以删掉面板里保存的那份。
 - **管理员账号**：输入当前密码后，可以改账号名或设新密码（至少 8 位）。改完下次登录用新账号。
-- **相关信息**：面板地址、配置来源（面板 / 旧 `.env`）、TMDB 是否配置。
+- **相关信息**：面板地址、配置来源（面板 / 旧 `.env`）、TMDB 凭据来源。
 
 ## 环境变量（全部可选）
 
@@ -178,7 +179,7 @@ emby-panel.dy250dy.top {
 | `DEFAULT_INVITE_DAYS` | 邀请码默认有效期，默认 7 |
 | `RATE_LIMIT_MAX` | 全局每分钟请求上限，默认 1200；登录 30 次/15 分钟、注册 30 次/小时、求片 60 次/10 分钟，超限返回「操作太频繁，请 N 秒后再试」 |
 | `RATE_LIMIT_WINDOW` | 全局限流窗口，默认 `1 minute` |
-| `TMDB_API_KEY` / `TMDB_READ_TOKEN` | 求片搜索用，二选一；TMDB 后台申请 v3 key 或 v4 token |
+| `TMDB_API_KEY` / `TMDB_READ_TOKEN` | 可选，求片搜索用，二选一；面板设置页填过就不用设 |
 | `TMDB_API_BASE` | 可选，默认 `https://api.tmdb.org/3/` |
 | `EMBY_TEMPLATE_USER` | 可选，新账号的权限模板用户，留空取第一个非管理员 |
 
@@ -201,6 +202,7 @@ apps/server/src
   routes/users.ts    成员管理（停用/改密/到期/删除）+ 到期清扫
   routes/plays.ts    观影记录（Webhook + 会话轮询）
   tmdb.ts            TMDB 搜索与详情（带缓存、限流、错误归一）
+  tmdbAuth.ts        TMDB 凭据解析（面板优先，其次 .env）
   routes/requests.ts 求片：搜索、提交/同求/催、管理员状态流转（乐观锁）
 apps/web/src
   pages/Setup.tsx    首次初始化向导
@@ -226,6 +228,7 @@ scripts/build.sh     构建脚本
 | POST | `/api/register` | 用邀请码建号（限流 10 次/小时） |
 | GET | `/api/admin/me` | 管理员会话信息 |
 | POST | `/api/admin/account` | 改管理员账号 / 密码（需当前密码） |
+| POST | `/api/admin/settings/tmdb` | 保存 / 清除 TMDB 凭据（`{apiKey|readToken}` 或 `{clear:true}`） |
 | GET | `/api/admin/overview` | 概览统计 |
 | GET/POST | `/api/admin/invites` | 邀请码列表 / 生成 |
 | POST | `/api/admin/invites/:id/revoke` | 作废邀请码 |

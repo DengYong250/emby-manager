@@ -10,6 +10,14 @@ interface SettingsData {
   panelUrl: string
   adminUser: string
   tmdbConfigured: boolean
+  tmdb?: {
+    configured: boolean
+    source: 'panel' | 'env' | 'none'
+    apiKeySet: boolean
+    apiKeyMasked: string
+    readTokenSet: boolean
+    readTokenMasked: string
+  }
 }
 
 interface TestOk {
@@ -33,6 +41,11 @@ export default function Settings() {
   const [acctBusy, setAcctBusy] = useState(false)
   const [acctOk, setAcctOk] = useState('')
   const [acctError, setAcctError] = useState('')
+  const [tmdbKey, setTmdbKey] = useState('')
+  const [tmdbToken, setTmdbToken] = useState('')
+  const [tmdbBusy, setTmdbBusy] = useState(false)
+  const [tmdbOk, setTmdbOk] = useState('')
+  const [tmdbError, setTmdbError] = useState('')
 
   async function load() {
     try {
@@ -110,11 +123,50 @@ export default function Settings() {
     }
   }
 
+  async function saveTmdb(e: React.FormEvent) {
+    e.preventDefault()
+    setTmdbOk('')
+    setTmdbError('')
+    setTmdbBusy(true)
+    try {
+      await api('/api/admin/settings/tmdb', {
+        method: 'POST',
+        body: JSON.stringify({ apiKey: tmdbKey.trim() || undefined, readToken: tmdbToken.trim() || undefined }),
+      })
+      setTmdbKey('')
+      setTmdbToken('')
+      await load()
+      setTmdbOk('已保存，求片搜索现在可以用 TMDB 了')
+    } catch (e) {
+      setTmdbError(e instanceof ApiError ? e.message : '保存失败')
+    } finally {
+      setTmdbBusy(false)
+    }
+  }
+
+  async function clearTmdb() {
+    if (!window.confirm('清除面板里保存的 TMDB 凭据？如果 .env 里还有旧配置，会继续用那一份。')) return
+    setTmdbOk('')
+    setTmdbError('')
+    setTmdbBusy(true)
+    try {
+      await api('/api/admin/settings/tmdb', { method: 'POST', body: JSON.stringify({ clear: true }) })
+      setTmdbKey('')
+      setTmdbToken('')
+      await load()
+      setTmdbOk('已清除面板里保存的 TMDB 凭据')
+    } catch (e) {
+      setTmdbError(e instanceof ApiError ? e.message : '清除失败')
+    } finally {
+      setTmdbBusy(false)
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-head">
         <h1>把面板接到你的库上。</h1>
-        <p className="lede">地址和 API Key 保存在面板自己的数据库里，保存后立即生效，不用改任何配置文件。</p>
+        <p className="lede">Emby 连接、TMDB 凭据和管理员账号都存在面板自己的数据库里，保存后立即生效，不用改任何配置文件。</p>
       </div>
 
       <div className="settings-grid">
@@ -168,6 +220,56 @@ export default function Settings() {
             </button>
             <button type="submit" className="btn btn-primary" disabled={busy !== null || !baseUrl.trim()}>
               {busy === 'save' ? '保存中…' : '保存'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="section">
+        <div className="section-head">
+          <h2>TMDB（求片搜索）</h2>
+          {data?.tmdb && (
+            <span className={'tag ' + (data.tmdb.configured ? 'tag-ok' : 'tag-dead')}>
+              {data.tmdb.configured ? '已配置' : '未配置'}
+            </span>
+          )}
+        </div>
+        <form className="settings-form" onSubmit={saveTmdb}>
+          <label className="field">
+            <span>API Key（v3）</span>
+            <input
+              type="password"
+              value={tmdbKey}
+              onChange={(e) => setTmdbKey(e.target.value)}
+              placeholder={data?.tmdb?.apiKeySet ? '已配置 ' + data.tmdb.apiKeyMasked + '，留空表示不修改' : 'TMDB 后台 → 设置 → API → API Key (v3 auth)'}
+              autoComplete="new-password"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field">
+            <span>Read Token（v4）</span>
+            <input
+              type="password"
+              value={tmdbToken}
+              onChange={(e) => setTmdbToken(e.target.value)}
+              placeholder={data?.tmdb?.readTokenSet ? '已配置 ' + data.tmdb.readTokenMasked + '，留空表示不修改' : 'TMDB 后台 → 设置 → API → API 读访问令牌 (v4 auth)'}
+              autoComplete="new-password"
+              spellCheck={false}
+            />
+          </label>
+          <div className="form-note">
+            <span className="tiny muted">两个填一个就行，Read Token 优先。密钥存在服务端数据库，不回显明文。</span>
+          </div>
+          {tmdbOk && <div className="alert alert-ok">{tmdbOk}</div>}
+          {tmdbError && <div className="alert alert-error">{tmdbError}</div>}
+          <div className="settings-actions">
+            {data?.tmdb?.source === 'panel' && (
+              <button type="button" className="btn btn-ghost" onClick={clearTmdb} disabled={tmdbBusy}>
+                清除
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={tmdbBusy || (!tmdbKey.trim() && !tmdbToken.trim())}>
+              {tmdbBusy ? '保存中…' : '保存'}
             </button>
           </div>
         </form>
@@ -237,7 +339,7 @@ export default function Settings() {
           </div>
           <div className="fact">
             <div className="k">TMDB（求片搜索）</div>
-            <div className="v">{data ? (data.tmdbConfigured ? '已配置' : '未配置') : '—'}</div>
+            <div className="v">{data?.tmdb ? (data.tmdb.configured ? (data.tmdb.source === 'panel' ? '已配置（面板）' : '已配置（.env）') : '未配置') : '—'}</div>
           </div>
         </div>
         {data?.baseUrl && (

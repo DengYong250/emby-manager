@@ -1,4 +1,5 @@
 import { config } from './config.js'
+import { effectiveTmdbApiKey, effectiveTmdbReadToken, tmdbConfigured } from './tmdbAuth.js'
 
 export class TmdbError extends Error {
   status: number
@@ -26,10 +27,6 @@ const cache = new Map<string, CacheEntry>()
 const pending = new Map<string, Promise<unknown>>()
 let pausedUntil = 0
 
-function configured(): boolean {
-  return Boolean(config.tmdbToken || config.tmdbApiKey)
-}
-
 function cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
   const hit = cache.get(key)
   if (hit) return Promise.resolve(hit.value as T)
@@ -47,13 +44,15 @@ function cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T>
 }
 
 async function read(path: string, params: Record<string, string> = {}): Promise<any> {
-  if (!configured()) throw new TmdbError(503, '还没有配置 TMDB 凭据，请管理员在 .env 里填 TMDB_READ_TOKEN')
+  const token = effectiveTmdbReadToken()
+  const apiKey = effectiveTmdbApiKey()
+  if (!token && !apiKey) throw new TmdbError(503, '还没有配置 TMDB 凭据，请管理员在面板「设置 → TMDB」里填 API Key 或 Read Token')
   if (Date.now() < pausedUntil) throw new TmdbError(503, 'TMDB 暂时限流，请稍后再试')
   const url = new URL(path, API)
   url.search = new URLSearchParams({ language: 'zh-CN', ...params }).toString()
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (config.tmdbToken) headers.Authorization = 'Bearer ' + config.tmdbToken
-  else url.searchParams.set('api_key', config.tmdbApiKey)
+  if (token) headers.Authorization = 'Bearer ' + token
+  else url.searchParams.set('api_key', apiKey)
 
   let res: Response
   try {
@@ -61,7 +60,7 @@ async function read(path: string, params: Record<string, string> = {}): Promise<
   } catch {
     throw new TmdbError(503, '无法连接 TMDB，请稍后重试')
   }
-  if (res.status === 401 || res.status === 403) throw new TmdbError(503, 'TMDB 认证失败，请检查 TMDB_READ_TOKEN')
+  if (res.status === 401 || res.status === 403) throw new TmdbError(503, 'TMDB 认证失败，请检查面板里的 TMDB 凭据')
   if (res.status === 404) return null
   if (res.status === 429) {
     const raw = res.headers.get('retry-after')
@@ -127,5 +126,5 @@ export async function tmdbResolve(movieKey: string): Promise<Movie | null> {
 }
 
 export function tmdbReady(): boolean {
-  return configured()
+  return tmdbConfigured()
 }

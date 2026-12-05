@@ -1,10 +1,18 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { config } from '../config.js'
-import { audit, getSetting, setSetting } from '../db.js'
+import { audit, db, getSetting, setSetting } from '../db.js'
 import { EmbyClient, EmbyError, resetEmbyCache } from '../emby.js'
 import { requireAdmin } from '../session.js'
 import { adminUsername, saveAdminCredentials, verifyAdmin } from '../admin.js'
+import {
+  TMDB_API_KEY_SETTING,
+  TMDB_READ_TOKEN_SETTING,
+  effectiveTmdbApiKey,
+  effectiveTmdbReadToken,
+  tmdbConfigured,
+  tmdbSource,
+} from '../tmdbAuth.js'
 
 /** 面板设置优先，其次 .env */
 export function effectiveBaseUrl() {
@@ -19,6 +27,19 @@ function maskKey(key: string) {
   if (!key) return ''
   if (key.length <= 10) return '••••••••'
   return key.slice(0, 4) + '••••' + key.slice(-4)
+}
+
+function tmdbState() {
+  const key = effectiveTmdbApiKey()
+  const token = effectiveTmdbReadToken()
+  return {
+    configured: Boolean(key || token),
+    source: tmdbSource(),
+    apiKeySet: Boolean(key),
+    apiKeyMasked: maskKey(key),
+    readTokenSet: Boolean(token),
+    readTokenMasked: maskKey(token),
+  }
 }
 
 const baseSchema = z
@@ -36,6 +57,12 @@ const saveBody = z.object({
 const testBody = z.object({
   baseUrl: baseSchema.optional(),
   apiKey: z.string().trim().max(300).optional(),
+})
+
+const tmdbBody = z.object({
+  apiKey: z.string().trim().max(200).optional(),
+  readToken: z.string().trim().max(1000).optional(),
+  clear: z.boolean().optional(),
 })
 
 const accountBody = z.object({
@@ -85,8 +112,28 @@ export async function settingsRoutes(app: FastifyInstance) {
       apiKeySource: getSetting('emby_api_key') ? 'panel' : 'env',
       panelUrl: config.publicUrl,
       adminUser: adminUsername(),
-      tmdbConfigured: Boolean(config.tmdbToken || config.tmdbApiKey),
+      tmdbConfigured: tmdbConfigured(),
+      tmdb: tmdbState(),
     }
+  })
+
+  // TMDB 凭据：求片搜索用，v3 API Key 或 v4 Read Token 二选一
+  app.post('/api/admin/settings/tmdb', { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = tmdbBody.safeParse(req.body ?? {})
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message || '参数不合法' })
+    const { apiKey, readToken, clear } = parsed.data
+
+    if (clear) {
+      db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(TMDB_API_KEY_SETTING, TMDB_READ_TOKEN_SETTING)
+      audit('admin', 'settings.update', 'tmdb', { cleared: true })
+    } else {
+      if (!apiKey && !readToken) return reply.code(400).send({ error: '填一个 API Key 或 Read Token' })
+      if (apiKey) setSetting(TMDB_API_KEY_SETTING, apiKey)
+      if (readToken) setSetting(TMDB_READ_TOKEN_SETTING, readToken)
+      audit('admin', 'settings.update', 'tmdb', { apiKeyChanged: Boolean(apiKey), readTokenChanged: Boolean(readToken) })
+    }
+
+    return { ok: true, ...tmdbState() }
   })
 
   // 先试连，再决定保不保存
