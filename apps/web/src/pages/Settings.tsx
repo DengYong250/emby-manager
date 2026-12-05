@@ -8,6 +8,7 @@ interface SettingsData {
   apiKeyMasked: string
   apiKeySource: 'panel' | 'env'
   panelUrl: string
+  adminUser: string
   tmdbConfigured: boolean
 }
 
@@ -26,6 +27,12 @@ export default function Settings() {
   const [busy, setBusy] = useState<'test' | 'save' | null>(null)
   const [ok, setOk] = useState('')
   const [error, setError] = useState('')
+  const [curPwd, setCurPwd] = useState('')
+  const [newUser, setNewUser] = useState('')
+  const [newPwd, setNewPwd] = useState('')
+  const [acctBusy, setAcctBusy] = useState(false)
+  const [acctOk, setAcctOk] = useState('')
+  const [acctError, setAcctError] = useState('')
 
   async function load() {
     try {
@@ -77,11 +84,37 @@ export default function Settings() {
     }
   }
 
+  async function saveAccount(e: React.FormEvent) {
+    e.preventDefault()
+    setAcctOk('')
+    setAcctError('')
+    setAcctBusy(true)
+    try {
+      const r = await api<{ ok: boolean; adminUser: string }>('/api/admin/account', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: curPwd,
+          username: newUser.trim() || undefined,
+          newPassword: newPwd || undefined,
+        }),
+      })
+      setCurPwd('')
+      setNewUser('')
+      setNewPwd('')
+      await load()
+      setAcctOk('已保存，下次登录用 ' + r.adminUser)
+    } catch (e) {
+      setAcctError(e instanceof ApiError ? e.message : '保存失败')
+    } finally {
+      setAcctBusy(false)
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-head">
         <h1>把面板接到你的库上。</h1>
-        <p className="lede">这里保存的地址和 API Key 立即生效；留空则继续用 .env 里的配置。</p>
+        <p className="lede">地址和 API Key 保存在面板自己的数据库里，保存后立即生效，不用改任何配置文件。</p>
       </div>
 
       <div className="settings-grid">
@@ -121,7 +154,7 @@ export default function Settings() {
           </label>
           {data && <div className="form-note">
             <span className={'tag ' + (data.apiKeySource === 'panel' ? 'tag-ok' : 'tag-dead')}>
-              {data.apiKeySource === 'panel' ? '来自面板' : '来自 .env'}
+              {data.apiKeySource === 'panel' ? '来自面板' : '来自 .env（旧配置）'}
             </span>
             <span className="tiny muted">Key 存在服务端数据库，不回显明文。</span>
           </div>}
@@ -140,6 +173,53 @@ export default function Settings() {
         </form>
       </div>
 
+      <div className="section">
+        <div className="section-head">
+          <h2>管理员账号</h2>
+          <span className="sub">{data?.adminUser || '—'}</span>
+        </div>
+        <form className="settings-form" onSubmit={saveAccount}>
+          <label className="field">
+            <span>当前密码</span>
+            <input
+              type="password"
+              value={curPwd}
+              onChange={(e) => setCurPwd(e.target.value)}
+              placeholder="改账号或密码前先确认身份"
+              autoComplete="current-password"
+              required
+            />
+          </label>
+          <label className="field">
+            <span>新账号名（留空不改）</span>
+            <input
+              value={newUser}
+              onChange={(e) => setNewUser(e.target.value)}
+              placeholder={data?.adminUser || ''}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field">
+            <span>新密码（留空不改）</span>
+            <input
+              type="password"
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+              placeholder="至少 8 位"
+              autoComplete="new-password"
+            />
+          </label>
+          {acctOk && <div className="alert alert-ok">{acctOk}</div>}
+          {acctError && <div className="alert alert-error">{acctError}</div>}
+          <div className="settings-actions">
+            <button type="submit" className="btn btn-primary" disabled={acctBusy || !curPwd || (!newUser.trim() && !newPwd)}>
+              {acctBusy ? '保存中…' : '保存账号'}
+            </button>
+          </div>
+        </form>
+      </div>
+
       <div className="settings-side">
       <div className="section">
         <div className="section-head">
@@ -153,7 +233,7 @@ export default function Settings() {
           </div>
           <div className="fact">
             <div className="k">配置来源</div>
-            <div className="v">{data ? (data.baseUrlSource === 'panel' ? '面板设置' : '.env 文件') : '—'}</div>
+            <div className="v">{data ? (data.baseUrlSource === 'panel' ? '面板设置' : '.env 文件（旧配置）') : '—'}</div>
           </div>
           <div className="fact">
             <div className="k">TMDB（求片搜索）</div>

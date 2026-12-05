@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: '目标架构（多架构用逗号分隔）'
-        default: linux/amd64
+        description: '目标架构，逗号分隔（默认 linux/amd64,linux/arm64；只要单架构就填 linux/amd64）'
+        default: 'linux/amd64,linux/arm64'
         required: false
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # 必须全小写，Docker 不接受大写仓库名
@@ -24,8 +28,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-qemu-action@v3
-        if: contains(inputs.platforms || 'linux/amd64', 'arm64')
+      - name: 解析目标架构
+        id: plat
+        shell: bash
+        run: |
+          # push / tag 触发时 inputs.platforms 为空，回落到默认的双架构
+          PLATFORMS="${{ inputs.platforms || 'linux/amd64,linux/arm64' }}"
+          PLATFORMS="$(printf '%s' "$PLATFORMS" | tr -d '[:space:]')"
+          echo "platforms=$PLATFORMS" >> "$GITHUB_OUTPUT"
+          case "$PLATFORMS" in
+            *arm*|*aarch64*|*ppc*|*s390*|*386*|*riscv*) echo "qemu=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "qemu=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+          echo "本次构建架构: $PLATFORMS"
+
+      - name: 注册 QEMU（跨架构构建时启用）
+        if: steps.plat.outputs.qemu == 'true'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: all
 
       - uses: docker/setup-buildx-action@v3
 
@@ -47,8 +68,11 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: ${{ inputs.platforms || 'linux/amd64' }}
+          platforms: ${{ steps.plat.outputs.platforms }}
           push: true
+          # 关掉 provenance 证明：部分老 NAS（Docker 20.10 / 群晖 Container Manager）
+          # 拉到带 attestation 的 index 会报 no matching manifest
+          provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

@@ -4,6 +4,7 @@ import { config } from '../config.js'
 import { audit, getSetting, setSetting } from '../db.js'
 import { EmbyClient, EmbyError, resetEmbyCache } from '../emby.js'
 import { requireAdmin } from '../session.js'
+import { adminUsername, saveAdminCredentials, verifyAdmin } from '../admin.js'
 
 /** 面板设置优先，其次 .env */
 export function effectiveBaseUrl() {
@@ -37,6 +38,12 @@ const testBody = z.object({
   apiKey: z.string().trim().max(300).optional(),
 })
 
+const accountBody = z.object({
+  currentPassword: z.string().min(1, '请输入当前密码'),
+  username: z.string().trim().min(2, '账号至少 2 个字符').max(32, '账号最多 32 个字符').optional(),
+  newPassword: z.string().min(8, '新密码至少 8 位').max(128, '新密码最多 128 位').optional(),
+})
+
 function describeError(e: unknown) {
   if (e instanceof EmbyError) {
     if (e.status === 401 || e.status === 403) return 'Emby 拒绝了这次请求，API Key 可能不对'
@@ -49,6 +56,25 @@ function describeError(e: unknown) {
 }
 
 export async function settingsRoutes(app: FastifyInstance) {
+  // 改管理员账号 / 密码（需要在面板里初始化过，或者老部署的 .env 密码）
+  app.post(
+    '/api/admin/account',
+    { preHandler: requireAdmin, config: { rateLimit: { max: 20, timeWindow: '15 minutes' } } },
+    async (req, reply) => {
+      const parsed = accountBody.safeParse(req.body ?? {})
+      if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message || '参数不合法' })
+      const { currentPassword, username, newPassword } = parsed.data
+      if (!verifyAdmin(adminUsername(), currentPassword)) {
+        return reply.code(403).send({ error: '当前密码不对' })
+      }
+      if (!username && !newPassword) return reply.code(400).send({ error: '没有要修改的内容' })
+      // 只改账号名时，把当前密码重新哈希存一遍，密码保持不变
+      saveAdminCredentials((username || adminUsername()).trim(), newPassword || currentPassword)
+      audit('admin', 'admin.account.update', req.ip, { username: (username || adminUsername()).trim(), passwordChanged: Boolean(newPassword) })
+      return { ok: true, adminUser: adminUsername() }
+    },
+  )
+
   app.get('/api/admin/settings', { preHandler: requireAdmin }, async () => {
     const key = effectiveApiKey()
     return {
@@ -58,6 +84,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       apiKeyMasked: maskKey(key),
       apiKeySource: getSetting('emby_api_key') ? 'panel' : 'env',
       panelUrl: config.publicUrl,
+      adminUser: adminUsername(),
       tmdbConfigured: Boolean(config.tmdbToken || config.tmdbApiKey),
     }
   })

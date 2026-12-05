@@ -14,6 +14,7 @@ import Me from './pages/Me'
 import MeRequests from './pages/MeRequests'
 import Requests from './pages/Requests'
 import Settings from './pages/Settings'
+import Setup from './pages/Setup'
 
 export default function App() {
   return (
@@ -22,6 +23,7 @@ export default function App() {
       <Route path="/sign-up/:code" element={<Join />} />
       <Route path="/join" element={<JoinRedirect />} />
       <Route path="/join/:code" element={<JoinRedirect />} />
+      <Route path="/setup" element={<Setup />} />
       <Route path="/login" element={<Login />} />
       <Route path="/admin/login" element={<Navigate to="/login" replace />} />
 

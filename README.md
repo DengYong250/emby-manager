@@ -5,10 +5,13 @@
 
 给自建 Emby 加一层管理界面：**管理员发邀请码管人看数据，成员自助注册、看自己的观影记录、提交求片。**
 
-面向 5-20 人的家人朋友小圈子，单容器部署，数据只落在本地 sqlite。
+面向 5-20 人的家人朋友小圈子，单容器部署，不用配置文件，数据只落在本地 sqlite。
 
 ## 现在能做什么
 
+- 一键部署：一条 `docker run` 起来就能用，不填任何环境变量、不需要 `.env`
+- 首次初始化向导：打开面板先建管理员账号，顺手填 Emby 地址和 API Key，存进面板数据库
+- 管理员账号：设置页改账号名 / 密码，改完立即生效
 - 邀请码：一键生成 / 复制链接 / 作废，支持次数与有效期
 - 自助注册：成员打开邀请链接，自己填用户名和密码，账号立即生效
 - 自动建号：注册时在 Emby 创建用户、设置密码、套用权限模板（默认开放全部媒体库）
@@ -16,13 +19,36 @@
 - 管理员登录：密码登录控制台，会话 7 天，登录与注册接口均有限流
 - 成员管理：停用/启用（立即踢下线）、改密码、设置到期时间、删除账号；到期账号每 5 分钟自动停用
 - 观影记录：Webhook 实时上报 + 会话轮询兜底，管理端看全部记录与近 7 天统计，成员端只能看自己的
-- 成员登录：用 Emby 账号密码登录面板（/login），自助查看观影记录
-- 求片广场：成员搜 TMDB（片名或链接）后一键求片，同一部片自动合并成「N 人想看」，可同求、可催；管理员在「求片」页标记已入库/放弃并留一句话，成员回报 409 保护不会误催
-- 面板设置：管理端「设置」页可直接改 Emby 地址与 API Key，先测试连接再保存，保存后立即生效（存 sqlite，优先于 .env）
+- 成员登录：用 Emby 账号密码登录面板（`/login`），自助查看观影记录
+- 求片广场：成员搜 TMDB（片名或链接）后一键求片，同一部片自动合并成「N 人想看」，可同求、可催；管理员在「求片」页标记已入库/放弃并留一句话
+- 面板设置：管理端「设置」页改 Emby 地址与 API Key，先测试连接再保存，保存后立即生效（存 sqlite）
 
 已通过真实服务器端到端验证（Emby 4.8.11.0）：建码 → 注册 → 账号在 Emby 可登录 → 四个媒体库全部可见 → 禁用/启用/改密/到期自动停用/删除 → Webhook 落库 → 成员登录查看自己的记录。
 
-## 快速开始（本机）
+## 30 秒跑起来
+
+```bash
+docker run -d --name emby-panel -p 8989:8989 \
+  --restart unless-stopped \
+  -v $PWD/data:/app/apps/server/data \
+  ghcr.io/dengyong250/emby-manager:latest
+```
+
+浏览器打开 `http://<这台机器>:8989`，跟着向导填管理员账号、Emby 地址和 API Key 就完事。
+
+没有 `--env-file`、没有 `.env`、也不用 compose。所有配置和业务数据都在挂出来的 `data/panel.db` 里，备份这个文件就是备份全部。
+
+> GHCR 的包第一次推送后默认是私有的，到仓库的 Packages 页面把可见性改成 public，NAS 才能免登录拉取。
+
+## 第一次打开：初始化向导
+
+1. **管理员账号**：账号 2～32 个字符，密码至少 8 位。这是面板自己的账号，和 Emby 账号完全无关。
+2. **Emby 地址**：面板访问 Emby 用的地址。Emby 和面板在同一台机器时用 `http://127.0.0.1:8096`；面板在 Docker 里、Emby 在宿主机时用 `http://host.docker.internal:8096`（`docker run` 需要加 `--add-host=host.docker.internal:host-gateway`），或者直接用内网 IP。
+3. **Emby API Key**：Emby 后台 → 设置 → 高级 → API 密钥 → 新建。填进去点「测试 Emby 连接」能连上再保存。
+
+Emby 那两项可以先空着跳过，初始化完成后进「设置」页补。**初始化只做一次**；之后改管理员账号或密码，去「设置 → 管理员账号」，需要先输当前密码。
+
+成员那边不受影响：用邀请码在 `/sign-up` 注册，之后用自己设的账号在 `/login` 登录。
 
 ## 用 GitHub 自动构建
 
@@ -31,82 +57,96 @@
 | 工作流 | 触发 | 产物 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | push 到 main、PR | 安装依赖 → 构建 → 前端类型检查 → 起服务打 `/api/health` 冒烟 |
-| `.github/workflows/docker.yml` | push 到 main、打 tag、手动 | 镜像推到 GHCR：`ghcr.io/dengyong250/emby-manager:latest`（tag 版本另打一个） |
+| `.github/workflows/docker.yml` | push 到 main、打 tag、手动 | 多架构镜像（amd64 + arm64）推到 GHCR：`ghcr.io/dengyong250/emby-manager:latest`（tag 版本另打一个） |
 | `.github/workflows/release-linux.yml` | 打 `v*` tag、手动 | `emby-panel-linux-x64/arm64.tar.gz` + sha256，挂到 GitHub Release |
 
-手动跑 Docker 多架构（Apple/ARM NAS 常用）：
+推送即构建多架构镜像：`linux/amd64` 和 `linux/arm64` 打在同一份 manifest 里，拉取时 Docker 自动选对应架构，
+NAS / Apple 芯片 / 树莓派都不用再指定 platform。
 
-```
-Actions → Docker 镜像 → Run workflow → platforms 填 linux/amd64,linux/arm64
+| 触发 | 构建的架构 |
+| --- | --- |
+| push 到 `main` | `linux/amd64,linux/arm64` |
+| 打 `v*` tag | `linux/amd64,linux/arm64` |
+| 手动 Run workflow | 自己填 `platforms`，比如只出 `linux/amd64`（省一半时间） |
+
+arm64 仍然由 QEMU 模拟，但 Dockerfile 把编译阶段钉在构建机原生架构（`$BUILDPLATFORM`），
+只有运行时依赖安装走模拟：双架构整条约 5～10 分钟，单 amd64 约 2～3 分钟。
+
+确认某个镜像到底有哪些架构：
+
+```bash
+docker buildx imagetools inspect ghcr.io/dengyong250/emby-manager:latest
 ```
 
-默认只构建 `linux/amd64`，因为 arm64 走 QEMU 模拟要十几分钟；多架构也可以在本机自己打：
+本机自己打多架构（多架构必须 push 到 registry，`--load` 只支持单架构）：
 
 ```bash
 docker buildx build --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
 ```
 
-出镜像后在 NAS 上直接拉：
+> 官方 `node:24-alpine` 只提供 `amd64` / `arm64` / `s390x`，没有 32 位 `linux/arm/v7`（老树莓派/32 位 ARM NAS 装不了），别往 `platforms` 里加。
+> 需要 32 位 ARM 就得换基础镜像自己编译 Node。
+
+## 本机开发
 
 ```bash
-docker run -d --name emby-panel -p 8989:8989 \
-  --env-file .env \
-  -v $PWD/data:/app/apps/server/data \
-  ghcr.io/dengyong250/emby-manager:latest
-```
-
-> GHCR 的包第一次推送后默认是私有的，到仓库的 Packages 页面把可见性改成 public，NAS 才能免登录拉取。
-
-## 快速开始（本机）
-
-```bash
-cp .env.example .env      # 填 EMBY_API_KEY / ADMIN_USER / ADMIN_PASSWORD / PANEL_SECRET
 npm install --ignore-scripts
 sh scripts/build.sh       # 前端 esbuild 打包 + 后端 tsc 编译
 node apps/server/dist/index.js
 ```
 
-打开 <http://127.0.0.1:8989/>，只有一个登录入口，按账号级别自动分桌：
-
-- 管理员账号 `ADMIN_USER` + 密码 `ADMIN_PASSWORD`（默认 `dy` / `dy`，在 `.env` 里改）→ 进管理员控制台 `/admin`
-- 普通 Emby 账号 → 进成员页 `/me`，可看观影记录、去求片广场 `/requests`
-
-面板管理员和 Emby 账号是两套独立凭据，可以完全不一样。Emby 地址和 API Key 建议直接在管理端「设置」页改；`.env` 里的值只在面板没有保存过设置时作为默认值使用。
-
-成员第一次来，用邀请码在 `/join` 自己注册（用户名、密码由成员填写），之后就用这套账号在 `/login` 登录。
+打开 <http://127.0.0.1:8989/>，第一次会进初始化向导 `/setup`；初始化完用刚建的管理员账号登录 `/login` 进控制台 `/admin`。
+成员用邀请码在 `/sign-up` 注册，之后用 Emby 账号在 `/login` 登录，进成员页。
 
 `/admin/login` 是旧地址，会自动跳到 `/login`。
+
+> `--ignore-scripts` 是为了跳过 esbuild 的 postinstall（该步骤会派生子进程，在部分受限环境里会报 EPERM）。esbuild 的平台二进制由 optional dependency 提供，跳过 postinstall 不影响构建。
 
 ### 让观影记录自动入库
 
 管理端「观影记录」页顶部会显示一条 Webhook 地址（带 token）。到 Emby 后台 → 插件 → Webhooks → 添加该 URL，勾选 `playback.start` 与 `playback.stop` 即可。不配置也能记录：面板每 60 秒轮询一次 Emby 会话。
 
-> `--ignore-scripts` 是为了跳过 esbuild 的 postinstall（该步骤会派生子进程，在部分受限环境里会报 EPERM）。esbuild 的平台二进制由 optional dependency 提供，跳过 postinstall 不影响构建。
-
 ## 部署到 NAS
 
-### 方式一：docker compose（推荐）
+### 方式一：docker run（推荐）
 
 ```bash
-cp .env.example .env       # 填好密钥
+docker run -d --name emby-panel -p 8989:8989 \
+  --restart unless-stopped \
+  --add-host=host.docker.internal:host-gateway \
+  -v /volume1/docker/emby-panel:/app/apps/server/data \
+  ghcr.io/dengyong250/emby-manager:latest
+```
+
+Emby 也在 Docker 里时，最省事的做法是让面板共享 Emby 的网络命名空间：
+
+```bash
+docker run -d --name emby-panel --network container:emby \
+  -v /volume1/docker/emby-panel:/app/apps/server/data \
+  ghcr.io/dengyong250/emby-manager:latest
+```
+
+这样初始化时 Emby 地址填 `http://127.0.0.1:8096` 就行（端口也跟 Emby 共用，访问面板用 Emby 的端口）。
+
+镜像分三阶段：deps（装含 dev 的依赖）→ build（esbuild 打包前端 + tsc 编译后端）→ runtime-deps（只装生产依赖）。运行层只有 45MB 左右的 `node_modules`，不带 tsx / typescript / esbuild；自带 `HEALTHCHECK` 打 `/api/health`，数据目录固定在 `/app/apps/server/data`。
+
+### 方式二：docker compose
+
+```bash
+git clone https://github.com/DengYong250/emby-manager.git
+cd emby-manager
 docker compose up -d --build
 ```
 
-只想先要一个镜像、不在 NAS 上编译：
+compose 文件里没有 `.env` 依赖，起来一样走向导。只想先要一个镜像、不在 NAS 上编译：
 
 ```bash
 sh scripts/docker-build.sh            # = docker build -t emby-panel:latest .
-PLATFORM=linux/amd64 sh scripts/docker-build.sh   # NAS 是 x86 时显式指定
-docker save emby-panel:latest -o emby-panel.tar   # 拷到 NAS 后 docker load -i emby-panel.tar
+PLATFORMS=linux/amd64 sh scripts/docker-build.sh   # 顺手指定架构
+docker save emby-panel:latest -o emby-panel.tar    # 拷到 NAS 后 docker load -i emby-panel.tar
 ```
 
-镜像分三阶段：deps（装含 dev 的依赖）→ build（esbuild 打包前端 + tsc 编译后端）→ runtime-deps（只装生产依赖）。运行层只有 45MB 左右的 `node_modules`，不带 tsx / typescript / esbuild；自带 `HEALTHCHECK` 打 `/api/health`，数据目录固定在 `/app/apps/server/data`（对应卷）。
-
-- 面板端口 8989，数据挂载在 `./data`
-- Emby 也在 docker 里时，把 compose 里的 `EMBY_BASE_URL` 换掉，或直接让面板共享 Emby 的网络命名空间（compose 文件里有注释示例）
-- 走公网 HTTPS 反代时设置 `COOKIE_SECURE=1`、`PANEL_PUBLIC_URL=https://你的域名`
-
-### 方式一·备选：免安装 Linux 包（自带 Node，不用 Docker）
+### 方式三：免安装 Linux 包（自带 Node，不用 Docker）
 
 ```bash
 bash scripts/pack-linux.sh                 # 产出 dist/emby-panel-linux-x64.tar.gz
@@ -117,20 +157,19 @@ ARCH=arm64 bash scripts/pack-linux.sh      # ARM NAS
 
 ```bash
 tar -xzf emby-panel-linux-x64.tar.gz && cd emby-panel-linux-x64
-cp .env.example .env && vi .env            # EMBY_API_KEY / ADMIN_PASSWORD / PANEL_SECRET
 ./emby-panel                               # 默认 8989，数据落在 ./data
 ```
 
-包里是官方 Node 24 的 linux 二进制 + 编译好的前后端 + 生产依赖，不需要目标机装 Node 或 Docker；要求目标机 glibc 2.28+（Node 24 的下限，DSM 7 / Ubuntu 20.04 以后都满足）。
+同样打开浏览器走向导，不需要先编辑任何文件。包里是官方 Node 24 的 linux 二进制 + 编译好的前后端 + 生产依赖，要求目标机 glibc 2.28+（Node 24 的下限，DSM 7 / Ubuntu 20.04 以后都满足）。
 
-### 方式二：直接跑 node（Node 22+，需要 node:sqlite）
+### 方式四：直接跑 node（Node 22+，需要 node:sqlite）
 
 ```bash
 npm ci --ignore-scripts && sh scripts/build.sh
 node apps/server/dist/index.js
 ```
 
-用 systemd / pm2 守护即可。
+用 systemd / pm2 守护即可。首次启动后打开面板完成初始化。
 
 ### 反向代理（Caddy）
 
@@ -140,47 +179,61 @@ emby-panel.dy250dy.top {
 }
 ```
 
-## 环境变量
+走公网 HTTPS 时给容器加两个可选环境变量：`COOKIE_SECURE=1`、`PANEL_PUBLIC_URL=https://你的域名`（邀请链接要用）。这两个也可以不设，面板照样能用，只是邀请链接会拼成内网地址。
+
+## 面板设置
+
+管理端「设置」页：
+
+- **Emby 连接**：改地址 / API Key，先「测试连接」再「保存」，立即生效。
+- **管理员账号**：输入当前密码后，可以改账号名或设新密码（至少 8 位）。改完下次登录用新账号。
+- **相关信息**：面板地址、配置来源（面板 / 旧 `.env`）、TMDB 是否配置。
+
+## 环境变量（全部可选）
+
+现在所有配置都能在面板里填，环境变量只留给无人值守部署、迁移或自动化脚本。**面板里保存过的值优先于环境变量。**
 
 | 变量 | 说明 |
 | --- | --- |
-| `EMBY_BASE_URL` | Emby 地址，同机优先用 `http://127.0.0.1:8096` |
-| `EMBY_API_KEY` | Emby 后台生成的 API Key |
-| `EMBY_TEMPLATE_USER` | 可选，新账号的权限模板用户，留空取第一个非管理员 |
-| `ADMIN_USER` | 控制台登录账号（默认 `dy`，与 Emby 账号无关） |
-| `ADMIN_PASSWORD` | 控制台登录密码（默认 `dy`，建议部署后改成强密码） |
-| `PANEL_SECRET` | 会话签名密钥，随机 32 字节 |
-| `PANEL_PUBLIC_URL` | 对外地址，用于生成邀请链接 |
+| `PORT` / `HOST` | 监听端口（默认 8989）/ 地址（默认 0.0.0.0） |
+| `DATA_DIR` | 数据目录，默认 `apps/server/data`（容器里是 `/app/apps/server/data`） |
 | `COOKIE_SECURE` | 上 HTTPS 后设 1 |
+| `PANEL_PUBLIC_URL` | 对外地址，用于生成邀请链接 |
 | `SESSION_DAYS` | 登录态天数，默认 7 |
 | `DEFAULT_INVITE_DAYS` | 邀请码默认有效期，默认 7 |
 | `RATE_LIMIT_MAX` | 全局每分钟请求上限，默认 1200；登录 30 次/15 分钟、注册 30 次/小时、求片 60 次/10 分钟，超限返回「操作太频繁，请 N 秒后再试」 |
 | `RATE_LIMIT_WINDOW` | 全局限流窗口，默认 `1 minute` |
 | `TMDB_API_KEY` / `TMDB_READ_TOKEN` | 求片搜索用，二选一；TMDB 后台申请 v3 key 或 v4 token |
-| `TMDB_API_BASE` | 可选，默认 `https://api.tmdb.org/3/`；本机直连 `api.themoviedb.org` 被污染时用默认值即可 |
+| `TMDB_API_BASE` | 可选，默认 `https://api.tmdb.org/3/` |
+| `EMBY_TEMPLATE_USER` | 可选，新账号的权限模板用户，留空取第一个非管理员 |
+
+兼容旧部署：`EMBY_BASE_URL`、`EMBY_API_KEY`、`EMBY_PUBLIC_URL`、`ADMIN_USER`、`ADMIN_PASSWORD`、`PANEL_SECRET` 仍然会被读取，并作为面板未保存设置时的兜底。存在 `.env` 文件时也会加载，但它的优先级最低；新部署完全不需要它。
 
 ## 目录结构
 
 ```
 apps/server/src
-  config.ts          环境变量与路径
+  admin.ts           管理员密码哈希、初始化状态、账号读写
+  config.ts          路径与可选环境变量
   db.ts              sqlite 建表 + 审计日志
   emby.ts            Emby API 客户端与权限构造
   session.ts         会话 Cookie
+  routes/setup.ts    首次初始化（建管理员 + 存 Emby 连接）
+  routes/auth.ts     登录 / 登出（管理员与成员）
+  routes/settings.ts 面板设置 + 管理员账号
   routes/invites.ts  邀请码增删查 + 概览统计
   routes/register.ts 自助注册（建号/设密/设策略/回滚）
-  routes/auth.ts     管理员登录 + 成员登录
   routes/users.ts    成员管理（停用/改密/到期/删除）+ 到期清扫
   routes/plays.ts    观影记录（Webhook + 会话轮询）
   tmdb.ts            TMDB 搜索与详情（带缓存、限流、错误归一）
   routes/requests.ts 求片：搜索、提交/同求/催、管理员状态流转（乐观锁）
 apps/web/src
+  pages/Setup.tsx    首次初始化向导
+  pages/Login.tsx    统一登录入口
   pages/Join.tsx     邀请链接落地页
-  pages/MemberLogin.tsx / Me.tsx   成员登录与个人页
-  pages/MeRequests.tsx / Requests.tsx   求片广场（成员）与处理台（管理员）
-  pages/AdminLogin.tsx / AdminLayout.tsx / Overview.tsx / Invites.tsx / Users.tsx / Plays.tsx
+  pages/Me.tsx / MeRequests.tsx   成员个人页与求片广场
+  pages/AdminLayout.tsx / Dashboard.tsx / Library.tsx / Plays.tsx / Requests.tsx / Invites.tsx / Users.tsx / Settings.tsx
 scripts/build.sh     构建脚本
-docs/                目标定义与技术方案
 ```
 
 ## API
@@ -188,12 +241,20 @@ docs/                目标定义与技术方案
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | 面板与 Emby 健康状态 |
+| GET | `/api/setup/status` | 是否需要初始化（公开） |
+| POST | `/api/setup/test` | 初始化前试连 Emby（限流 20 次/10 分钟） |
+| POST | `/api/setup` | 初始化：写管理员账号 + Emby 连接并登录（限流 10 次/小时，只能成功一次） |
+| POST | `/api/login` | 统一登录（管理员或 Emby 成员，限流 30 次/15 分钟） |
+| POST | `/api/logout` | 登出 |
+| GET | `/api/me` | 当前会话角色与账号 |
 | GET | `/api/invites/:code` | 校验邀请码（公开） |
 | POST | `/api/register` | 用邀请码建号（限流 10 次/小时） |
-| POST | `/api/admin/login` | 管理员登录（限流 10 次/15 分钟） |
+| GET | `/api/admin/me` | 管理员会话信息 |
+| POST | `/api/admin/account` | 改管理员账号 / 密码（需当前密码） |
 | GET | `/api/admin/overview` | 概览统计 |
 | GET/POST | `/api/admin/invites` | 邀请码列表 / 生成 |
 | POST | `/api/admin/invites/:id/revoke` | 作废邀请码 |
+| DELETE | `/api/admin/invites/:id` | 删除邀请码 |
 | GET | `/api/admin/users` | 成员列表（Emby 实时状态 + 面板到期信息） |
 | POST | `/api/admin/users/:id/disabled` | 停用 / 启用 |
 | POST | `/api/admin/users/:id/password` | 改密码 |
@@ -202,16 +263,19 @@ docs/                目标定义与技术方案
 | GET | `/api/admin/plays` | 全部观影记录 + 近 7 天统计 |
 | GET | `/api/admin/webhook` | 取得 Webhook 地址与 token |
 | POST | `/api/emby/webhook?key=` | 接收 Emby 事件（JSON 或 multipart） |
-| POST | `/api/login` | 成员登录（Emby 账号密码，限流 10 次/15 分钟） |
 | GET | `/api/me/plays` | 自己的观影记录 |
+| POST | `/api/me/plays/mark` | 成员手动标记已看 |
 | GET | `/api/tmdb/search?q=` | TMDB 搜索（登录后可用） |
 | GET | `/api/tmdb/status` | TMDB 凭据是否已配置 |
-| GET | `/api/requests` | 求片广场列表（登录后可见，含同求/催状态） |
+| GET | `/api/requests` | 求片广场列表（登录后可见） |
 | POST | `/api/requests` | 提交求片；已存在同片时返回 `exists:true` 并自动同求 |
 | POST | `/api/requests/:id/support` | 同求（按人去重，仅待处理） |
 | POST | `/api/requests/:id/nudge` | 催（按人去重，仅待处理） |
 | GET | `/api/admin/requests` | 全部求片 + 各状态计数 |
 | POST | `/api/admin/requests/:id/status` | 改状态（带 version，冲突 409） |
+| GET | `/api/admin/settings` | 读取 Emby 连接设置（Key 只回显掩码） |
+| POST | `/api/admin/settings/test` | 保存前测试连接 |
+| POST | `/api/admin/settings` | 保存 Emby 地址 / API Key |
 
 ## 已知限制
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../api'
 
@@ -16,6 +16,19 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // 面板还没初始化：先去向导，别让人对着登录框猜密码
+  useEffect(() => {
+    let alive = true
+    api<{ needsSetup: boolean }>('/api/setup/status')
+      .then((r) => {
+        if (alive && r.needsSetup) nav('/setup', { replace: true })
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [nav])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()

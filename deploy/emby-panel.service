@@ -11,7 +11,7 @@ ExecStart=/opt/emby-panel/emby-panel
 User=root
 Restart=always
 RestartSec=3
-# 面板自己会读同目录的 .env
+# 面板默认读同目录的 data/，配置在面板里填；需要时也可加 Environment= 覆盖
 Environment=NODE_ENV=production
 
 [Install]

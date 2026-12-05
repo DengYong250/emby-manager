@@ -1,17 +1,9 @@
 import type { FastifyInstance } from 'fastify'
-import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import { config } from '../config.js'
 import { createSession, destroySession, readSession, setSessionCookie, requireAdmin } from '../session.js'
 import { db, audit } from '../db.js'
 import { emby } from '../emby.js'
-
-function sameSecret(a: string, b: string) {
-  const x = Buffer.from(a)
-  const y = Buffer.from(b)
-  if (x.length !== y.length) return false
-  return timingSafeEqual(x, y)
-}
+import { adminUsername, setupDone, verifyAdmin } from '../admin.js'
 
 export async function authRoutes(app: FastifyInstance) {
   app.post('/api/admin/logout', async (req, reply) => {
@@ -25,7 +17,7 @@ export async function authRoutes(app: FastifyInstance) {
       await emby.systemInfo()
       embyOk = true
     } catch {}
-    return { role: 'admin', username: config.adminUser, emby: embyOk }
+    return { role: 'admin', username: adminUsername(), emby: embyOk }
   })
 
   // 统一登录：管理员密码 → 控制台；Emby 管理员账号 → 控制台；普通 Emby 账号 → 成员页
@@ -40,16 +32,21 @@ export async function authRoutes(app: FastifyInstance) {
       const username = parsed.data.username.trim()
       const password = parsed.data.password
 
-      // 面板管理员账号与 Emby 完全独立，只认 .env 里的 ADMIN_USER / ADMIN_PASSWORD
-      if (
-        config.adminPassword &&
-        username.toLowerCase() === config.adminUser.toLowerCase() &&
-        sameSecret(password, config.adminPassword)
-      ) {
+      if (!setupDone()) {
+        return reply.code(409).send({ error: '面板还没有初始化，请打开首页完成初始化（管理员账号 + Emby 连接）' })
+      }
+
+      // 面板管理员与 Emby 账号完全独立；优先用面板里初始化的账号，老部署仍认 .env 的 ADMIN_PASSWORD
+      if (verifyAdmin(username, password)) {
         const sid = createSession('admin', null, req)
         setSessionCookie(reply, sid)
         audit('admin', 'admin.login', req.ip, null)
         return { ok: true, role: 'admin', name: '管理员' }
+      }
+
+      // 账号名就是面板管理员，但密码不对：直接拒绝，别再去问 Emby
+      if (username && username.toLowerCase() === adminUsername().toLowerCase()) {
+        return reply.code(401).send({ error: '密码不对' })
       }
 
       if (!username) return reply.code(400).send({ error: '请输入用户名和密码' })

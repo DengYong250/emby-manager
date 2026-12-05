@@ -55,7 +55,6 @@ cp apps/server/package.json "$PKG/apps/server/package.json"
 cp -r apps/web/dist "$PKG/apps/web/dist"
 cp -r "$STAGE/node_modules" "$PKG/node_modules"
 cp package.json "$PKG/package.json"
-cp .env.example "$PKG/.env.example" 2>/dev/null || true
 mkdir -p "$PKG/deploy"
 cp deploy/install.sh "$PKG/deploy/install.sh" 2>/dev/null || true
 cp deploy/emby-panel.service "$PKG/deploy/emby-panel.service" 2>/dev/null || true
@@ -79,10 +78,9 @@ emby-panel（免安装 Linux 版）
   PORT=8080 ./emby-panel          # 换端口
   DATA_DIR=/volume1/panel ./emby-panel   # 换数据目录
 
-首次启动前把 .env.example 复制成 .env 并填好：
-  EMBY_BASE_URL / EMBY_API_KEY / ADMIN_PASSWORD / PANEL_SECRET
+不用改任何配置文件：启动后浏览器打开 http://<这台机器>:8989，
+第一进会进初始化向导，设管理员账号、填 Emby 地址和 API Key（Emby 可先跳过，进面板后补）。
 
-浏览器打开 http://<这台机器>:8989 ，管理员账号见 .env 的 ADMIN_USER。
 数据（sqlite）在 data/panel.db，备份它就是备份全部数据。
 TXT
 

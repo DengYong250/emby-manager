@@ -1,6 +1,12 @@
 # syntax=docker/dockerfile:1
+# 多架构构建说明：
+#   deps/build 固定跑在构建机原生架构（$BUILDPLATFORM）上，产物是纯 JS，与 CPU 架构无关；
+#   runtime-deps / runtime 跟随目标架构（$TARGETPLATFORM）。
+#   这样 buildx 打 linux/arm64 时，npm ci + esbuild + tsc 不用在 QEMU 里跑，快数倍。
+#   要求 Docker 23+（默认使用 buildx/BuildKit）。
+#
 # ---- 依赖（含 dev，用来编译） ----
-FROM node:24-alpine AS deps
+FROM --platform=$BUILDPLATFORM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/package.json

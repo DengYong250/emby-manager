@@ -4,7 +4,7 @@ import rateLimit from '@fastify/rate-limit'
 import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { config, PKG_ROOT, assertConfig } from './config.js'
+import { config, PKG_ROOT } from './config.js'
 import { inviteRoutes } from './routes/invites.js'
 import { registerRoutes } from './routes/register.js'
 import { authRoutes } from './routes/auth.js'
@@ -13,10 +13,13 @@ import { playRoutes, pollSessions } from './routes/plays.js'
 import { requestRoutes } from './routes/requests.js'
 import { libraryRoutes } from './routes/library.js'
 import { settingsRoutes } from './routes/settings.js'
+import { setupRoutes } from './routes/setup.js'
+import { setupDone } from './admin.js'
 import { emby } from './emby.js'
 
-const missing = assertConfig()
-if (missing.length) console.warn('[config] 缺少配置: ' + missing.join(', '))
+if (!setupDone()) {
+  console.warn('[setup] 面板还没有初始化：浏览器打开面板，按向导设置管理员账号、Emby 地址和 API Key')
+}
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL || 'info' },
@@ -72,6 +75,7 @@ await playRoutes(app)
 await requestRoutes(app)
 await libraryRoutes(app)
 await settingsRoutes(app)
+await setupRoutes(app)
 
 const webDist = path.resolve(PKG_ROOT, '../web/dist')
 if (existsSync(webDist)) {
