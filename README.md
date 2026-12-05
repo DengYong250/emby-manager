@@ -105,7 +105,7 @@ node apps/server/dist/index.js
 
 管理端「观影记录」页顶部会显示一条 Webhook 地址（带 token）。到 Emby 后台 → 插件 → Webhooks → 添加该 URL，勾选 `playback.start` 与 `playback.stop` 即可。不配置也能记录：面板每 60 秒轮询一次 Emby 会话。
 
-## 部署到 NAS
+## 部署（Docker）
 
 ### 方式一：docker run（推荐）
 
@@ -145,14 +145,6 @@ PLATFORMS=linux/amd64 sh scripts/docker-build.sh   # 顺手指定架构
 docker save emby-panel:latest -o emby-panel.tar    # 拷到 NAS 后 docker load -i emby-panel.tar
 ```
 
-### 方式三：直接跑 node（Node 22+，需要 node:sqlite）
-
-```bash
-npm ci --ignore-scripts && sh scripts/build.sh
-node apps/server/dist/index.js
-```
-
-用 systemd / pm2 守护即可。首次启动后打开面板完成初始化。
 
 ### 反向代理（Caddy）
 
