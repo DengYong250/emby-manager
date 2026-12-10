@@ -11,7 +11,6 @@ import Plays from './pages/Plays'
 import Login from './pages/Login'
 import MemberLayout from './pages/MemberLayout'
 import Me from './pages/Me'
-import MeRequests from './pages/MeRequests'
 import Requests from './pages/Requests'
 import Settings from './pages/Settings'
 import Setup from './pages/Setup'
@@ -36,14 +35,14 @@ export default function App() {
         <Route path="overview" element={<Dashboard base="/api" member />} />
         <Route path="library" element={<Library base="/api" />} />
         <Route path="history" element={<Me />} />
-        <Route path="wanted" element={<MeRequests />} />
+        <Route path="wanted" element={<Requests />} />
       </Route>
 
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="media" element={<Library />} />
         <Route path="playback" element={<Plays />} />
-        <Route path="requests" element={<Requests />} />
+        <Route path="requests" element={<Requests admin />} />
         <Route path="invites" element={<Invites />} />
         <Route path="members" element={<Users />} />
         <Route path="settings" element={<Settings />} />

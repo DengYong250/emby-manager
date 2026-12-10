@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, type MovieItem, type RequestEvent, type RequestRow } from '../api'
+import { Avatar } from './Avatar'
 import { Icon } from './Icon'
+import { SegmentIcon } from './SegmentIcon'
+import { SelectPicker } from './SelectPicker'
+import './request-panels.css'
 
 export type StatusKey = '' | 'pending' | 'done' | 'dropped'
 export type SortKey = 'newest' | 'updated' | 'oldest'
@@ -11,18 +15,24 @@ export const STATUS_LABEL: Record<string, string> = {
   dropped: '已放弃',
 }
 
-export const TABS: Array<{ key: StatusKey; label: string }> = [
-  { key: '', label: '全部求片' },
-  { key: 'pending', label: '待处理' },
-  { key: 'done', label: '已入库' },
-  { key: 'dropped', label: '已放弃' },
-]
+const UPDATE_STATUSES = [
+  { value: 'pending', label: STATUS_LABEL.pending },
+  { value: 'done', label: STATUS_LABEL.done },
+  { value: 'dropped', label: STATUS_LABEL.dropped },
+] as const
 
-export const KINDS: Array<{ key: '' | 'movie' | 'series'; label: string }> = [
-  { key: '', label: '全部' },
-  { key: 'movie', label: '电影' },
-  { key: 'series', label: '剧集' },
-]
+export const TABS = [
+  { key: '', label: '全部求片', icon: 'requests', tone: 'sky' },
+  { key: 'pending', label: '待处理', icon: 'clock', tone: 'amber' },
+  { key: 'done', label: '已入库', icon: 'check', tone: 'emerald' },
+  { key: 'dropped', label: '已放弃', icon: 'circleHelp', tone: 'rose' },
+] as const
+
+export const KINDS = [
+  { key: '', label: '全部', icon: 'stack', tone: 'sky' },
+  { key: 'movie', label: '电影', icon: 'film', tone: 'amber' },
+  { key: 'series', label: '剧集', icon: 'tv', tone: 'sky' },
+] as const
 
 export const SORTS: Array<{ key: SortKey; label: string }> = [
   { key: 'newest', label: '最近提交' },
@@ -54,13 +64,6 @@ export function when(iso: string | null, compact = false): string {
     ' ' +
     d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
   )
-}
-
-export function avatarOf(name: string | null) {
-  const n = (name || '匿名').trim() || '匿名'
-  let sum = 0
-  for (const c of n) sum += c.codePointAt(0) || 0
-  return { hue: sum % 4, char: Array.from(n)[0] }
 }
 
 export function tmdbOf(key: string | null): { type: 'movie' | 'tv'; id: string } | null {
@@ -103,11 +106,18 @@ export function countByStatus(rows: RequestRow[]): Record<string, number> {
   return counts
 }
 
-export function StatusBadge({ status }: { status: string }) {
+const STATUS_ICON = { pending: 'clock', done: 'check', dropped: 'circleHelp' } as const
+
+function statusTone(status: string | null): RequestRow['status'] {
+  return status === 'done' || status === 'dropped' ? status : 'pending'
+}
+
+export function StatusBadge({ status, withIcon = false }: { status: string; withIcon?: boolean }) {
+  const tone = statusTone(status)
   return (
-    <span className={'status-badge ' + (STATUS_LABEL[status] ? status : 'pending')}>
-      <i aria-hidden="true" />
-      {statusLabel(status)}
+    <span className={'status-badge ' + tone}>
+      {withIcon ? <Icon name={STATUS_ICON[tone]} size={13} /> : <i aria-hidden="true" />}
+      {statusLabel(tone)}
     </span>
   )
 }
@@ -126,36 +136,24 @@ export function StatusFilter({
   const num = (k: StatusKey) => (k ? counts[k] || 0 : total)
   return (
     <>
-      <div className="status-tabs" role="group" aria-label="按求片状态筛选">
+      <div className="segments status-tabs" role="group" aria-label="按求片状态筛选">
         {TABS.map((t) => (
           <button
             key={t.key || 'all'}
             type="button"
-            className={'status-tab' + (value === t.key ? ' active' : '')}
+            className={'segment-option status-tab' + (value === t.key ? ' active' : '')}
             data-status={t.key || 'all'}
             aria-pressed={value === t.key}
             onClick={() => onChange(t.key)}
           >
-            {t.key && <i aria-hidden="true" />}
+            <SegmentIcon name={t.icon} tone={t.tone} />
             {t.label}
             <span className="tab-count num">{num(t.key)}</span>
           </button>
         ))}
       </div>
-      <label className="select-fallback plaza-status-select">
-        <span className="sr-only">按求片状态筛选</span>
-        <select
-          value={value}
-          aria-label="按求片状态筛选"
-          onChange={(e) => onChange(e.target.value as StatusKey)}
-        >
-          {TABS.map((t) => (
-            <option key={t.key || 'all'} value={t.key}>
-              {t.label}（{num(t.key)}）
-            </option>
-          ))}
-        </select>
-      </label>
+      <SelectPicker className="select-fallback plaza-status-select" label="按求片状态筛选" value={value} onChange={onChange}
+        options={TABS.map((tab) => ({ value: tab.key, label: tab.label, menuLabel: `${tab.label}（${num(tab.key)}）` }))} />
     </>
   )
 }
@@ -173,43 +171,36 @@ export function KindSort({
 }) {
   return (
     <div className="filter-controls">
-      <div className="kind-group" role="group" aria-label="按影视类型筛选">
+      <div className="segments kind-group" role="group" aria-label="按影视类型筛选">
         {KINDS.map((k) => (
           <button
             key={k.key || 'all'}
             type="button"
+            className="segment-option"
             aria-pressed={kind === k.key}
             onClick={() => onKind(k.key)}
           >
+            <SegmentIcon name={k.icon} tone={k.tone} />
             {k.label}
           </button>
         ))}
       </div>
-      <label className="select-fallback kind-select">
-        <span className="sr-only">影视类型</span>
-        <select
-          value={kind}
-          aria-label="影视类型"
-          onChange={(e) => onKind(e.target.value as '' | 'movie' | 'series')}
-        >
-          {KINDS.map((k) => (
-            <option key={k.key || 'all'} value={k.key}>
-              {k.key ? k.label : '全部类型'}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="sort-box">
-        <Icon name="sort" size={15} />
-        <select value={sort} aria-label="求片排序" onChange={(e) => onSort(e.target.value as SortKey)}>
-          {SORTS.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SelectPicker className="select-fallback kind-select" label="影视类型" value={kind} onChange={onKind}
+        options={KINDS.map((option) => ({ value: option.key, label: option.key ? option.label : '全部类型' }))} />
+      <SelectPicker className="sort-box" label="求片排序" value={sort} onChange={onSort} align="end"
+        leading={<Icon name="sort" size={15} />} options={SORTS.map((option) => ({ value: option.key, label: option.label }))} />
     </div>
+  )
+}
+
+export function RequestPager({ page, pages, onPage }: { page: number; pages: number; onPage: (page: number) => void }) {
+  if (pages <= 1) return null
+  return (
+    <nav className="pager request-pager" aria-label="求片分页">
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>上一页</button>
+      <span className="num" aria-live="polite">{page} / {pages}</span>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>下一页</button>
+    </nav>
   )
 }
 
@@ -271,10 +262,10 @@ export function AddRequestButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function Cover({ row, size }: { row: RequestRow; size?: 'card' | 'object' | 'thumb' }) {
-  const cls = size === 'object' ? 'object-cover' : size === 'thumb' ? 'thumb-cover' : 'card-cover'
-  const [broken, setBroken] = useState(false)
-  if (row.poster && !broken) {
+function Cover({ row, size }: { row: RequestRow; size?: 'object' }) {
+  const cls = size === 'object' ? 'object-cover' : 'card-cover'
+  const [failed, setFailed] = useState<string | null>(null)
+  if (row.poster && row.poster !== failed) {
     return (
       <img
         className={cls}
@@ -282,23 +273,23 @@ function Cover({ row, size }: { row: RequestRow; size?: 'card' | 'object' | 'thu
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"
-        onError={() => setBroken(true)}
+        onError={() => setFailed(row.poster)}
       />
     )
   }
   return (
     <span className={cls + ' blank'} aria-hidden="true">
-      <Icon name={row.kind === 'series' ? 'tv' : 'film'} size={size === 'object' ? 18 : size === 'thumb' ? 15 : 26} />
+      <Icon name={row.kind === 'series' ? 'tv' : 'film'} size={size === 'object' ? 18 : 26} />
     </span>
   )
 }
 
-export function TmdbChip({ movieKey }: { movieKey: string | null }) {
+export function TmdbChip({ movieKey, pill = false }: { movieKey: string | null; pill?: boolean }) {
   const id = tmdbOf(movieKey)
   if (!id) return null
   return (
     <a
-      className="catalog-id"
+      className={'catalog-id' + (pill ? ' catalog-pill' : '')}
       href={tmdbUrl(movieKey) || '#'}
       target="_blank"
       rel="noopener noreferrer"
@@ -306,10 +297,23 @@ export function TmdbChip({ movieKey }: { movieKey: string | null }) {
       aria-label={'在 TMDB 打开 #' + id.id + '（新窗口）'}
     >
       <span>TMDB</span>
-      <span className="catalog-id-num">#{id.id}</span>
+      <span className="catalog-id-num">{pill ? id.id : '#' + id.id}</span>
       <Icon name="external" size={10} />
     </a>
   )
+}
+
+function WantCount({ count }: { count: number }) {
+  return <span className="want-count" title={count + ' 人想看'}><Icon name="users" size={14} /><strong>{count}</strong> 人想看</span>
+}
+
+const requestCardDate = new Intl.DateTimeFormat('sv-SE', {
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+
+function cardTime(iso: string): string {
+  const time = timeValue(iso)
+  return time ? requestCardDate.format(time) : '—'
 }
 
 export function RequestCard({
@@ -325,191 +329,57 @@ export function RequestCard({
   onOpen: () => void
   onSupport?: (row: RequestRow) => void
 }) {
-  const a = avatarOf(row.requester)
-  const meta = kindLabel(row.kind) + ' · ' + (row.year || '年份未知')
+  const pending = row.status === 'pending'
+  const at = row.updatedAt || row.createdAt
+  const status = statusLabel(row.status)
   return (
     <article className="movie-card">
       <div className="card-main">
-        <div className="card-visual">
-          <button
-            type="button"
-            className="card-art"
-            onClick={onOpen}
-            aria-label={'查看《' + row.title + '》的处理进度'}
-          >
-            <Cover row={row} />
-          </button>
-          {row.nudges > 0 && (
-            <span className="nudge-flag" title={'成员催了 ' + row.nudges + ' 次'}>
-              已催促
-            </span>
-          )}
-        </div>
+        <button type="button" className="card-art" onClick={onOpen} aria-haspopup="dialog"
+          aria-label={'查看《' + row.title + '》详情，' + kindLabel(row.kind) + '，' + status}>
+          <Cover row={row} />
+          <span className="card-tags" aria-hidden="true">
+            <span className="card-status" data-status={row.status}>{status}</span>
+            <span className="card-kind">{row.kind === 'series' ? 'TV' : 'MOVIE'}</span>
+          </span>
+        </button>
         <div className="card-copy">
-          <div className="card-facts">
-            <StatusBadge status={row.status} />
-            <span className="card-meta" title={meta}>
-              {meta}
-            </span>
-          </div>
-          <h3>
-            <button type="button" className="title-button" title={row.title} onClick={onOpen}>
+          <h2>
+            <button type="button" className="title-button" title={row.title} onClick={onOpen} aria-haspopup="dialog">
               {row.title}
             </button>
-          </h3>
-          {row.original && row.original !== row.title && (
-            <p className="card-original" dir="auto" title={row.original}>
-              {row.original}
-            </p>
-          )}
-          {row.note && (
-            <p className="card-note" title={row.note}>
-              <Icon name="comment" size={14} />
-              <span dir="auto">{row.note}</span>
-            </p>
-          )}
-          {row.adminNote && (
-            <p className="card-note is-reply" title={row.adminNote}>
-              <Icon name="shield" size={14} />
-              <span dir="auto">{row.adminNote}</span>
-            </p>
-          )}
-          <div className="card-bottom-meta">
-            <span className="want-count" title={row.supporters + ' 人想看'}>
-              <strong>{row.supporters}</strong>
-              <span>人想看</span>
-            </span>
-            <TmdbChip movieKey={row.movieKey} />
+            {row.year && <span className="card-year">({row.year})</span>}
+          </h2>
+          <div className="card-chips">
+            <WantCount count={row.supporters} />
+            <TmdbChip movieKey={row.movieKey} pill />
+            {admin && row.nudges > 0 && <span className="card-nudges"><Icon name="bell" size={13} />{row.nudges} 人催促</span>}
           </div>
-        </div>
-      </div>
-      <div className="card-footer">
-        <div className="requester">
-          <span className={'avatar hue-' + a.hue} aria-hidden="true">
-            {a.char}
-          </span>
-          <div>
-            <span className="requester-name" title={row.requester || ''}>
-              {row.requester || '匿名'}
-            </span>
-            <time dateTime={row.createdAt} title={when(row.createdAt)}>
-              {when(row.createdAt, true)}
-            </time>
-          </div>
-        </div>
-        <div className="card-actions">
-          {admin ? (
-            <button type="button" className="btn progress-btn" onClick={onOpen}>
-              <Icon name="clock" size={14} />
-              处理
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={'btn support-btn' + (row.mineSupport ? ' sent' : '')}
-                disabled={row.status !== 'pending' || row.mineSupport || busy}
-                title={row.status !== 'pending' ? '这条求片已经结束了' : row.mineSupport ? '你已经在同求名单里' : '把我计入想看人数'}
-                onClick={() => onSupport?.(row)}
-              >
-                <Icon name={row.mineSupport ? 'check' : 'plus'} size={14} />
+          <div className="card-tools">
+            <time dateTime={at} title={(row.updatedAt ? '最近更新：' : '提交时间：') + when(at)}>{cardTime(at)}</time>
+            <div className="card-actions" role="group" aria-label="求片操作">
+              {!admin && onSupport && <button type="button" className={'btn support-btn' + (row.mineSupport ? ' sent' : '')}
+                disabled={!pending || row.mineSupport || busy} aria-busy={busy || undefined}
+                title={!pending ? '这条求片已经结束了' : row.mineSupport ? '你已经在同求名单里' : '把我计入想看人数'}
+                onClick={() => onSupport(row)}>
                 {row.mineSupport ? '已同求' : '同求'}
+              </button>}
+              <button type="button" className="btn progress-btn" onClick={onOpen} aria-haspopup="dialog"
+                aria-label={admin ? '处理《' + row.title + '》' : '查看《' + row.title + '》的处理进度'}>
+                {admin ? '处理' : '进度'}
               </button>
-              <button
-                type="button"
-                className="btn progress-btn"
-                onClick={onOpen}
-                aria-label={'查看《' + row.title + '》的处理进度'}
-              >
-                <Icon name="clock" size={14} />
-                进度
-              </button>
-            </>
-          )}
+            </div>
+          </div>
         </div>
       </div>
+      <footer className="card-footer">
+        <div className="requester">
+          <Avatar name={row.requester} avatar={row.requesterAvatar} fallback="匿名" />
+          <span className="requester-name" title={row.requester || ''}>{row.requester || '匿名'}</span>
+          <time dateTime={row.createdAt} title={when(row.createdAt)}>{cardTime(row.createdAt)}</time>
+        </div>
+      </footer>
     </article>
-  )
-}
-
-export function RequestTable({ rows, onOpen }: { rows: RequestRow[]; onOpen: (row: RequestRow) => void }) {
-  return (
-    <div className="table-wrap req-table">
-      <table>
-        <colgroup>
-          <col />
-          <col className="c-name" />
-          <col className="c-status" />
-          <col className="c-date" />
-          <col className="c-action" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th scope="col">影片</th>
-            <th scope="col" className="table-name">
-              求片人
-            </th>
-            <th scope="col">状态</th>
-            <th scope="col" className="table-date">
-              最近更新
-            </th>
-            <th scope="col">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const key = tmdbOf(row.movieKey)
-            const at = row.updatedAt || row.createdAt
-            const meta =
-              kindLabel(row.kind) +
-              ' · ' +
-              (row.year || '年份未知') +
-              ' · ' +
-              (key ? key.type + ':' + key.id : '旧版求片') +
-              (row.nudges > 0 ? ' · ' + row.nudges + ' 人催促' : '')
-            return (
-              <tr key={row.id}>
-                <td className="cell-main" data-label="影片">
-                  <div className="req-main">
-                    <Cover row={row} size="thumb" />
-                    <div className="req-copy">
-                      <button type="button" className="title-button" title={row.title} onClick={() => onOpen(row)}>
-                        {row.title}
-                      </button>
-                      <span className="table-meta" title={meta}>
-                        {meta}
-                      </span>
-                    </div>
-                  </div>
-                </td>
-                <td className="table-name" data-label="求片人">
-                  {row.requester || '匿名'}
-                </td>
-                <td data-label="状态">
-                  <StatusBadge status={row.status} />
-                </td>
-                <td className="table-date" data-label="最近更新">
-                  <time dateTime={at} title={when(at)}>
-                    {when(at)}
-                  </time>
-                </td>
-                <td className="table-action" data-label="操作">
-                  <button
-                    type="button"
-                    className="btn progress-btn"
-                    onClick={() => onOpen(row)}
-                    aria-label={'处理《' + row.title + '》'}
-                  >
-                    <Icon name="clock" size={14} />
-                    处理
-                  </button>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
   )
 }
 
@@ -519,12 +389,14 @@ export function Dialog({
   children,
   footer,
   wide,
+  variant,
 }: {
   title: string
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  variant?: 'progress'
 }) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -549,9 +421,12 @@ export function Dialog({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className={'modal plaza-dialog' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={'modal plaza-dialog' + (wide ? ' wide' : '') + (variant === 'progress' ? ' request-progress' : '')} role="dialog" aria-modal="true" aria-label={title}>
         <header className="dialog-head">
-          <h3 id="plaza-dialog-title">{title}</h3>
+          <h3>
+            {variant === 'progress' && <span className="request-progress-icon"><Icon name="clock" size={17} /></span>}
+            {title}
+          </h3>
           <button type="button" className="icon-btn" aria-label="关闭弹窗" onClick={onClose}>
             <Icon name="close" size={16} />
           </button>
@@ -563,27 +438,42 @@ export function Dialog({
   )
 }
 
-function RequestHistory({ status, events }: { status: RequestRow['status']; events: RequestEvent[] }) {
-  if (!events.length) return <p className="history-empty">还没有处理记录。</p>
+function RequestHistory({ status, events, loading, failed, replyEventId }: {
+  status: RequestRow['status']; events: RequestEvent[]; loading: boolean; failed: boolean; replyEventId?: number
+}) {
   return (
-    <ol className="history-list">
-      {events.map((e, i) => {
-        const tone = e.kind === 'nudge' ? 'pending' : e.status || status
-        const title =
-          e.kind === 'create' ? '已提交求片' : e.kind === 'nudge' ? '催了一下' : '更新为「' + statusLabel(e.status) + '」'
-        return (
-          <li key={e.id} className={(i === 0 ? 'latest ' : '') + tone}>
-            <div className="event-row">
-              <strong>{title}</strong>
-              <time dateTime={e.created_at} title={when(e.created_at)}>
-                {when(e.created_at)}
-              </time>
-            </div>
-            {e.kind === 'status' && e.message && <p>{e.message}</p>}
-          </li>
-        )
-      })}
-    </ol>
+    <section className="request-panel request-history" aria-label="处理记录">
+      <header className="request-panel-head">
+        <h4><Icon name="navHistory" size={15} />处理记录</h4>
+        {events.length > 0 && <span className="history-count num">{events.length} 条</span>}
+      </header>
+      {events.length === 0 ? (
+        <p className="history-empty" role="status">
+          {loading ? '正在读取处理记录…' : failed ? '暂时无法读取处理记录。' : '还没有处理记录。'}
+        </p>
+      ) : (
+        <ol className="history-list" role="list">
+          {events.map((event, i) => {
+            const tone = statusTone(event.status || status)
+            const created = event.kind === 'create'
+            const nudged = event.kind === 'nudge'
+            const title = created ? '已提交求片' : nudged ? '催了一下' : '更新为「' + statusLabel(tone) + '」'
+            return (
+              <li key={event.id} className="request-event" data-latest={i === 0 || undefined} data-tone={created ? 'created' : nudged ? 'pending' : tone}>
+                <span className="request-event-icon"><Icon name={created ? 'ticket' : nudged ? 'bell' : STATUS_ICON[tone]} size={14} /></span>
+                <div className="request-event-copy">
+                  <div className="event-row">
+                    <strong>{title}</strong>
+                    <time dateTime={event.created_at}>{when(event.created_at)}</time>
+                  </div>
+                  {event.kind === 'status' && event.message && event.id !== replyEventId && <p dir="auto">{event.message}</p>}
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </section>
   )
 }
 
@@ -676,11 +566,15 @@ export function RequestDialog({
   }
 
   const pending = row.status === 'pending'
-  const tmdb = tmdbOf(row.movieKey)
+  const reply = !admin ? row.adminNote : null
+  const latestUpdate = reply ? events.find((event) => event.kind === 'status') : undefined
+  const replyEventId = latestUpdate?.message === reply ? latestUpdate?.id : undefined
+  const updatedAt = row.updatedAt || row.createdAt
 
   return (
     <Dialog
       title={admin ? '处理求片' : '求片进度'}
+      variant="progress"
       onClose={onClose}
       footer={
         admin ? (
@@ -724,69 +618,50 @@ export function RequestDialog({
         )
       }
     >
-      {loadError && <div className="alert alert-error">{loadError}</div>}
-      <div className="detail-head">
-        <Cover row={row} size="object" />
-        <div className="detail-title">
-          <span className="detail-meta">
-            {kindLabel(row.kind)} · {row.year || '年份未知'}
-          </span>
-          <h3>{row.title}</h3>
-          {row.original && row.original !== row.title && (
-            <p className="detail-original" dir="auto">
-              {row.original}
-            </p>
-          )}
-          <div className="detail-badges">
-            <StatusBadge status={row.status} />
-            <span className="want-count">
-              <strong>{row.supporters}</strong>
-              <span>人想看</span>
-            </span>
-            <TmdbChip movieKey={row.movieKey} />
+      {loadError && <div className="alert alert-error" role="alert">{loadError}</div>}
+      <section className="request-panel request-summary" aria-label="求片信息">
+        <div className="detail-head">
+          <Cover row={row} size="object" />
+          <div className="detail-title">
+            <h4>{row.title}</h4>
+            {row.original && row.original !== row.title && <p className="detail-original" dir="auto">{row.original}</p>}
+            <div className="detail-badges">
+              <span className="detail-meta">{kindLabel(row.kind)} · {row.year || '年份未知'}</span>
+              <StatusBadge status={row.status} withIcon />
+            </div>
+            <div className="detail-badges">
+              <WantCount count={row.supporters} />
+              <TmdbChip movieKey={row.movieKey} />
+            </div>
           </div>
         </div>
-      </div>
+        <dl className="detail-facts">
+          <div><dt>求片人</dt><dd>{row.requester || '匿名'}</dd></div>
+          <div><dt>提交时间</dt><dd><time dateTime={row.createdAt}>{when(row.createdAt)}</time></dd></div>
+          <div><dt>最近更新</dt><dd><time dateTime={updatedAt}>{when(updatedAt)}</time></dd></div>
+          <div><dt>催促</dt><dd>{row.nudges} 次</dd></div>
+        </dl>
+      </section>
 
-      <dl className="detail-facts">
-        <div>
-          <dt>求片人</dt>
-          <dd>{row.requester || '匿名'}</dd>
-        </div>
-        <div>
-          <dt>提交时间</dt>
-          <dd className="num">{when(row.createdAt)}</dd>
-        </div>
-        <div>
-          <dt>最近更新</dt>
-          <dd className="num">{when(row.updatedAt || row.createdAt)}</dd>
-        </div>
-        <div>
-          <dt>催促</dt>
-          <dd className="num">{row.nudges} 次</dd>
-        </div>
-      </dl>
-
-      {row.note && <p className="detail-note">{row.note}</p>}
-      {row.adminNote && !admin && (
-        <p className="detail-note admin">
-          <span className="detail-note-label">管理员回复</span>
-          {row.adminNote}
-        </p>
-      )}
+      {(row.note || reply) && <section className="request-panel detail-notes" aria-label="求片说明">
+        {row.note && <div className="detail-note">
+          <h4><Icon name="comment" size={15} />求片备注</h4>
+          <p dir="auto">{row.note}</p>
+        </div>}
+        {reply && <div className="detail-note is-reply">
+          <h4><Icon name="shield" size={15} />管理员回复</h4>
+          <p dir="auto">{reply}</p>
+        </div>}
+      </section>}
 
       {admin && (
-        <section className="plaza-editor" aria-label="更新进度">
-          <h4>更新进度</h4>
+        <section className="request-panel plaza-editor" aria-label="更新进度">
+          <header className="request-panel-head"><h4><Icon name="settings" size={15} />更新进度</h4></header>
           <div className="plaza-editor-row">
-            <label className="field">
+            <div className="field">
               <span>处理状态</span>
-              <select value={status} onChange={(e) => setStatus(e.target.value as 'pending' | 'done' | 'dropped')}>
-                <option value="pending">待处理</option>
-                <option value="done">已入库</option>
-                <option value="dropped">已放弃</option>
-              </select>
-            </label>
+              <SelectPicker label="处理状态" value={status} disabled={loading || saving} options={UPDATE_STATUSES} onChange={setStatus} />
+            </div>
             <label className="field">
               <span>
                 处理说明 <em>选填 · 对成员公开</em>
@@ -810,23 +685,7 @@ export function RequestDialog({
         </div>
       )}
 
-      <section className="history" aria-label="处理记录">
-        <div className="history-head">
-          <h4>处理记录</h4>
-          <span className="history-count num">{events.length} 条</span>
-        </div>
-        {loading && !events.length ? <p className="history-empty">正在读取处理记录…</p> : <RequestHistory status={row.status} events={events} />}
-      </section>
-
-      {tmdb && !admin && (
-        <p className="detail-source">
-          片源信息来自 TMDB
-          <a href={tmdbUrl(row.movieKey) || '#'} target="_blank" rel="noopener noreferrer">
-            #{tmdb.id}
-            <Icon name="external" size={11} />
-          </a>
-        </p>
-      )}
+      <RequestHistory status={row.status} events={events} loading={loading} failed={Boolean(loadError)} replyEventId={replyEventId} />
     </Dialog>
   )
 }

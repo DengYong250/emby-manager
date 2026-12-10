@@ -1,0 +1,37 @@
+.select-picker { min-width: 0; }
+.select-picker-trigger {
+  display: flex; width: 100%; align-items: center; gap: var(--picker-gap, 6px);
+  min-height: var(--picker-height, 32px); padding: 0 var(--picker-padding, 8px);
+  border: 1px solid var(--picker-border, color-mix(in srgb, var(--line) 80%, transparent));
+  border-radius: 8px; background: var(--paper); color: var(--muted); text-align: start;
+  font-size: var(--picker-font, 12px); font-weight: 500; cursor: pointer;
+  transition: background .16s, color .16s, border-color .16s;
+}
+.select-picker-trigger:not(:disabled):is(:hover, [aria-expanded="true"]) { background: var(--surface-2); color: var(--ink); }
+.select-picker-trigger:disabled { opacity: .55; cursor: default; }
+.select-picker-leading { display: flex; flex: none; }
+.select-picker-trigger svg, .select-picker-option svg { flex: none; }
+.select-picker-chevron { margin-inline-start: auto; opacity: .72; }
+.select-picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-picker-menu {
+  position: fixed; z-index: 80; inset: auto; width: max-content; max-width: min(260px, calc(100vw - 16px));
+  max-height: min(256px, 48vh); overflow: auto; overscroll-behavior: contain;
+  margin: 0; padding: 4px; list-style: none;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink);
+  box-shadow: 0 6px 18px rgb(0 0 0 / .12), var(--shadow-sm);
+}
+.select-picker-menu:focus { outline: none; }
+.select-picker-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 30px;
+  padding: 4px 8px; border-radius: 6px; font-size: 12px; line-height: 18px; cursor: pointer;
+}
+.select-picker-option[data-active] { background: var(--surface-2); }
+.select-picker-option[aria-selected="true"] { font-weight: 600; }
+.select-picker-option[aria-selected="false"]::after { content: ''; width: 14px; flex: none; }
+@media (max-width: 639px) {
+  .select-picker-trigger { min-height: var(--picker-height, 36px); }
+  .select-picker-option { min-height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .select-picker-trigger { transition: none; }
+}

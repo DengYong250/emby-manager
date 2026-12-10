@@ -1,172 +1,233 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
 import { api, type DashboardData, type WatchRow } from '../api'
-import { EmptyState } from '../components/EmptyState'
 import { Icon } from '../components/Icon'
+import { measureEmbyLatency } from '../embyLatency'
+import './dashboard-playing.css'
 
-function day(iso: string | null | undefined) {
-  if (!iso) return '—'
-  const t = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : iso.replace(' ', 'T') + 'Z')
-  if (Number.isNaN(t.getTime())) return '—'
-  return t.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
-}
+const libraryStats = [
+  { key: 'movies', label: '电影', icon: 'film' },
+  { key: 'series', label: '节目', icon: 'tv' },
+  { key: 'episodes', label: '集数', icon: 'stack' },
+] as const
 
 export default function Dashboard({ base = '/api/admin', member = false }: { base?: string; member?: boolean }) {
   const [data, setData] = useState<DashboardData | null>(null)
   const [error, setError] = useState('')
-  const [copied, setCopied] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const [watchOpen, setWatchOpen] = useState(() => window.innerWidth >= 768)
 
   useEffect(() => {
     let alive = true
     function load() {
+      setRefreshing(true)
       api<DashboardData>(base + '/dashboard')
         .then((r) => { if (alive) { setData(r); setError('') } })
         .catch((e) => { if (alive) setError(e.message || '加载失败') })
+        .finally(() => { if (alive) setRefreshing(false) })
     }
     load()
     const t = setInterval(load, 20000)
     return () => { alive = false; clearInterval(t) }
-  }, [base])
+  }, [base, refreshKey])
 
   if (error && !data) return <div className="alert alert-error">{error}</div>
   if (!data) return <p className="muted tiny">正在读取服务器状态…</p>
 
-  const address = member ? data.embyPublicUrl : data.server?.embyUrl ?? ''
-
-  async function copy(text: string, key: string) {
-    if (!text) return
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(key)
-      setTimeout(() => setCopied(''), 1600)
-    } catch {}
-  }
+  const address = data.embyPublicUrl || (member ? '' : data.server?.embyUrl ?? '')
 
   return (
     <>
       <div className="page-head">
-        <h1>{member ? '概览' : '请求总览'}</h1>
+        <h1>仪表盘</h1>
         <p className="lede">{data.sessions.watching > 0 ? data.sessions.watching + ' 个人正在看片。' : '现在没有人看片。'}</p>
       </div>
 
-      <div className="media-strip">
-        <div className="media-cell">
-          <div className="stat-ico-tile"><Icon name="film" /></div>
-          <div>
-            <div className="stat-k">电影</div>
-            <div className="stat-v num">{data.library.movies}</div>
+      <dl className="media-stats" aria-label="影视统计">
+        {libraryStats.map(({ key, label, icon }) => (
+          <div className="media-stat" key={key} data-kind={key}>
+            <dt className="media-stat-heading">
+              <span>{label}</span>
+              <span className="media-stat-icon"><Icon name={icon} size={14} /></span>
+            </dt>
+            <dd className="media-stat-value num">{data.library[key]}</dd>
           </div>
-        </div>
-        <div className="media-cell">
-          <div className="stat-ico-tile"><Icon name="tv" /></div>
-          <div>
-            <div className="stat-k">节目</div>
-            <div className="stat-v num">{data.library.series}</div>
-          </div>
-        </div>
-        <div className="media-cell">
-          <div className="stat-ico-tile"><Icon name="stack" /></div>
-          <div>
-            <div className="stat-k">集数</div>
-            <div className="stat-v num">{data.library.episodes}</div>
-          </div>
-        </div>
-      </div>
+        ))}
+      </dl>
 
-      <div className="section">
-        <div className="section-head">
-          <h2>正在观看</h2>
+      <section className="section playing-section" aria-label="正在观看">
+        <div className="playing-header">
+          <h2>
+            <button type="button" className="playing-toggle" aria-expanded={watchOpen}
+              aria-controls="dashboard-playing" onClick={() => setWatchOpen((open) => !open)}>
+              <span className={'playing-dot' + (data.watching.length ? ' online' : '')} aria-hidden="true" />
+              <span>正在观看</span>
+              <span className={'playing-count' + (data.watching.length ? ' online' : '')}>{data.watching.length} 人在线</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d={watchOpen ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} />
+              </svg>
+            </button>
+          </h2>
+          <button type="button" className="playing-refresh" aria-label="刷新正在观看" title="刷新正在观看"
+            disabled={refreshing} onClick={() => { setRefreshing(true); setRefreshKey((key) => key + 1) }}>
+            <svg className={refreshing ? 'is-refreshing' : ''} viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5" />
+            </svg>
+            <span>刷新</span>
+          </button>
         </div>
-        {data.watching.length === 0 ? (
-          <EmptyState icon="film" title="暂无播放" hint="有人在 Emby 里开始看片后，这里会亮起来。" />
-        ) : (
-          <div className="watch">
-            {data.watching.map((w) => <Watch key={w.sessionId} w={w} member={member} />)}
-          </div>
-        )}
-      </div>
-
-      <div className="overview-grid one">
-        <div className="section">
-          <div className="section-head">
-            <h2>服务器</h2>
-            <span className={'status ' + (data.online ? 'online' : 'offline')}>
-              <span className="led" />
-              {data.online ? '在线' : '离线'}
-            </span>
-          </div>
-          <div className={'facts facts-2' + (member ? ' facts-solo' : '')}>
-            <div className="fact"><div className="k">名称</div><div className="v">{data.server?.name || '—'}</div></div>
-            {!member && (
-              <>
-                <div className="fact"><div className="k">版本</div><div className="v num">{data.server?.version || '—'}</div></div>
-                <div className="fact"><div className="k">系统</div><div className="v">{data.server?.os || '—'}</div></div>
-                <div className="fact"><div className="k">接口延迟</div><div className="v num">{data.latencyMs} ms</div></div>
-                <div className="fact"><div className="k">面板成员</div><div className="v num">{data.panel.members} 人</div></div>
-              </>
-            )}
-          </div>
-          {(!member || address) && (
-            <div className="server-line">
-              <span className="mono" title={address || undefined}>{address || '—'}</span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => copy(address, 'emby')} disabled={!address}>
-                {copied === 'emby' ? '已复制' : '复制'}
-              </button>
-            </div>
-          )}
-          {!member && (
-            <div className="server-line">
-              <span className="mono">{data.server?.panelUrl || '—'}</span>
-              <button className="btn btn-ghost btn-sm" onClick={() => copy(data.server?.panelUrl || '', 'panel')}>
-                {copied === 'panel' ? '已复制' : '复制'}
-              </button>
+        {error && <p className="playing-error" role="status">刷新失败：{error}，请重试。</p>}
+        <div id="dashboard-playing" hidden={!watchOpen}>
+          {data.watching.length === 0 ? (
+            <p className="playing-empty">当前暂无用户正在观看</p>
+          ) : (
+            <div className="playing-grid" aria-busy={refreshing}>
+              {data.watching.map((w) => <Watch key={w.sessionId} w={w} member={member} />)}
             </div>
           )}
         </div>
-      </div>
+      </section>
+
+      <ServerCard key={address} address={address} />
     </>
   )
 }
 
-function Watch({ w, member }: { w: WatchRow; member?: boolean }) {
-  const name = w.series
-    ? w.series + (w.season ? ' S' + w.season : '') + (w.episode ? 'E' + w.episode : '')
-    : w.title
-  function clock(sec: number): string {
-    const total = Math.max(0, Math.round(sec || 0))
-    const h = Math.floor(total / 3600)
-    const m = Math.floor((total % 3600) / 60)
-    const s = total % 60
-    const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
-    return (h > 0 ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0')
+type LatencyTest = { status: 'idle' | 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; message: string; timedOut: boolean }
+
+function ServerCard({ address }: { address: string }) {
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const [test, setTest] = useState<LatencyTest>({ status: 'idle' })
+  const pending = useRef<AbortController | null>(null)
+
+  useEffect(() => () => {
+    const controller = pending.current
+    pending.current = null
+    controller?.abort()
+  }, [])
+
+  useEffect(() => {
+    if (copyState !== 'copied') return
+    const timer = window.setTimeout(() => setCopyState('idle'), 1600)
+    return () => window.clearTimeout(timer)
+  }, [copyState])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address)
+      setCopyState('copied')
+    } catch { setCopyState('failed') }
   }
+
+  async function testLatency() {
+    if (!address || pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
+    setTest({ status: 'testing' })
+    const timer = window.setTimeout(() => controller.abort(), 8000)
+    try {
+      const ms = await measureEmbyLatency(address, controller.signal)
+      if (pending.current === controller) setTest({ status: 'ok', ms })
+    } catch (error) {
+      if (pending.current !== controller) return
+      const timedOut = controller.signal.aborted
+      const message = timedOut ? '连接超时，请重试。'
+        : error instanceof Error ? error.message : '延迟测试失败，请重试。'
+      setTest({ status: 'error', message, timedOut })
+    } finally {
+      window.clearTimeout(timer)
+      if (pending.current === controller) pending.current = null
+    }
+  }
+
+  const testing = test.status === 'testing'
+  const failure = test.status === 'error' ? test : null
+  const tone = test.status === 'ok' ? (test.ms < 100 ? 'fast' : test.ms < 300 ? 'fair' : 'slow') : failure ? 'error' : undefined
+  const copied = copyState === 'copied'
+
   return (
-    <div className="watch-row">
-      {w.itemId ? (
-        <img className="watch-poster" src={'/api/img/' + w.itemId + '?h=120'} alt="" loading="lazy" />
-      ) : (
-        <div className="watch-poster blank" />
-      )}
-      <div>
-        <div className="watch-title">{name}</div>
-        <div className="watch-sub">
-          {w.user} · {w.client || w.device || '未知播放器'}{!member && w.remote ? ' · ' + w.remote : ''}
+    <section className="section server-section" aria-label="服务器">
+      <div className="server-header">
+        <h2><Icon name="server" size={16} />服务器</h2>
+        <button type="button" className="server-test-button" disabled={!address || testing} aria-busy={testing}
+          onClick={testLatency} title={address ? '测量本设备到 Emby 的响应延迟' : '未配置视频地址'}>
+          延迟测试
+        </button>
+      </div>
+      <div className="server-address">
+        <Icon name="film" size={16} className="server-address-icon" />
+        <span className="server-address-label">视频</span>
+        <span className="server-address-value" title={address || undefined}>{address ? address.replace(/^https?:\/\//i, '').replace(/\/$/, '') : '暂未配置'}</span>
+        <div className="server-address-actions">
+          <span className="server-latency num" role="status" data-tone={tone} title={failure?.message}>
+            {testing ? <><span aria-hidden="true">...</span><span className="sr-only">正在测试延迟</span></>
+              : test.status === 'ok' ? `${test.ms}ms` : failure ? <>
+                <span aria-hidden="true">{failure.timedOut ? '超时' : '失败'}</span><span className="sr-only">{failure.message}</span>
+              </> : null}
+          </span>
+          <button type="button" className="server-copy" aria-label={copied ? '视频地址已复制' : '复制视频地址'}
+            title={copied ? '已复制' : '复制视频地址'} disabled={!address} onClick={copy}>
+            <Icon name={copied ? 'check' : 'copy'} size={12} />
+          </button>
         </div>
-        <div className="watch-bar">
-          <i style={{ width: (w.percent ?? 0) + '%' }} />
-        </div>
       </div>
-      <div className="watch-meta num">
-        {w.runtimeSec
-          ? clock(w.positionSec) + ' / ' + clock(w.runtimeSec)
-          : w.percent !== null
-            ? w.percent + '%'
-            : '—'}
-      </div>
-      <div className="watch-tags">
-        {w.paused && <span className="tag tag-warn">暂停</span>}
-        {w.mode !== '直连' && <span className="tag tag-warn">{w.mode}</span>}
-      </div>
-    </div>
+      {copyState === 'failed' && <p className="playing-error" role="status">复制失败，请手动复制地址</p>}
+    </section>
   )
+}
+
+function Watch({ w, member }: { w: WatchRow; member?: boolean }) {
+  const [posterFailed, setPosterFailed] = useState(false)
+  useEffect(() => { setPosterFailed(false) }, [w.poster])
+  const title = w.series || w.title || '未知影片'
+  const episode = w.series && (w.season != null || w.episode != null)
+    ? `S${w.season ?? 0}E${w.episode ?? 0}` : ''
+  const percent = w.percent != null && Number.isFinite(w.percent) ? Math.max(0, Math.min(100, w.percent)) : null
+  const player = w.client || w.device || '未知播放器'
+  const mode = w.mode === '直连' ? null : w.mode
+  const tv = Boolean(w.series) || w.type === 'Episode' || w.type === 'Series'
+
+  return (
+    <article className="playing-card" aria-label={`${w.user || '未知用户'} 正在观看 ${title}`}>
+      <div className="playing-poster">
+        {w.poster && !posterFailed ? (
+          <img src={w.poster} alt="" loading="lazy" onError={() => setPosterFailed(true)} />
+        ) : <Icon name={tv ? 'tv' : 'film'} size={24} />}
+      </div>
+      <div className="playing-copy">
+        <div className="playing-user-row">
+          <span className="playing-user" title={w.user}>{w.user || '未知用户'}</span>
+          {w.paused && <span className="playing-paused">暂停</span>}
+        </div>
+        <div className="playing-title-row">
+          <h3 title={title}>{title}</h3>
+          {episode && <span className="playing-episode num">{episode}</span>}
+        </div>
+        {w.series && w.title && w.title !== w.series && <p className="playing-episode-title" title={w.title}>{w.title}</p>}
+        <div className="playing-progress">
+          {percent !== null && <div className="playing-progress-track" role="progressbar" aria-label="播放进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+            <span style={{ width: percent + '%' }} />
+          </div>}
+          <span className="playing-time num">{w.runtimeSec ? clock(w.positionSec) + ' / ' + clock(w.runtimeSec) : percent !== null ? percent + '%' : clock(w.positionSec)}</span>
+        </div>
+        <div className="playing-card-foot">
+          <span className="playing-mode" title={mode || undefined}>
+            <Icon name={tv ? 'tv' : 'film'} size={12} className="playing-media-icon" />
+            {mode && <span>{mode}</span>}
+          </span>
+          <span className="playing-client" title={[w.client, w.device].filter(Boolean).join(' / ')}>{player}</span>
+        </div>
+        {!member && w.remote && <p className="playing-remote" title={w.remote}>{w.remote}</p>}
+      </div>
+    </article>
+  )
+}
+
+function clock(sec: number): string {
+  const total = Math.max(0, Math.round(sec || 0))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
+  return (h > 0 ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0')
 }

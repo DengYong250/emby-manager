@@ -13,7 +13,11 @@ interface EmbyItem {
   Name: string
   ProviderIds?: Record<string, string>
   Type: string
+  LocationType?: string
+  IsPlaceHolder?: boolean
+  IsMissing?: boolean
   ProductionYear?: number
+  PremiereDate?: string
   RunTimeTicks?: number
   CommunityRating?: number
   ImageTags?: Record<string, string>
@@ -51,8 +55,11 @@ function ticksToSec(ticks?: number): number | null {
   return Math.round(ticks / 10_000_000)
 }
 
-function watchRow(s: EmbySession) {
+function watchRow(s: EmbySession, resolvedSeriesId?: string | null) {
   const item = s.NowPlayingItem
+  const isEpisode = item?.Type === 'Episode'
+  const seriesId = isEpisode ? item?.SeriesId || resolvedSeriesId || null : null
+  const posterId = isEpisode ? seriesId : item?.Id || null
   const pos = s.PlayState?.PositionTicks ?? 0
   const runtime = item?.RunTimeTicks ?? 0
   const pct = runtime > 0 ? Math.min(100, Math.round((pos / runtime) * 100)) : null
@@ -66,6 +73,7 @@ function watchRow(s: EmbySession) {
     title: item?.Name || '',
     series: item?.SeriesName || null,
     type: item?.Type || null,
+    seriesId: seriesId,
     season: item?.ParentIndexNumber ?? null,
     episode: item?.IndexNumber ?? null,
     device: s.DeviceName || null,
@@ -79,7 +87,7 @@ function watchRow(s: EmbySession) {
     mode,
     videoCodec: tc?.VideoCodec || null,
     audioCodec: tc?.AudioCodec || null,
-    poster: item?.ImageTags?.Primary ? '/api/img/' + item.Id + '?h=360' : null,
+    poster: posterId ? '/api/img/' + posterId + '?h=360' : null,
     backdrop: item?.BackdropImageTags?.length ? '/api/img/' + item.Id + '?type=backdrop&h=720' : null,
     lastActivity: s.LastActivityDate || null,
   }
@@ -88,7 +96,6 @@ function watchRow(s: EmbySession) {
 export async function libraryRoutes(app: FastifyInstance) {
   // 成员概览只提供设置的展示地址，从不返回面板连接 Emby 的地址。
   const dashboard = (adminView: boolean) => async (_req: FastifyRequest, reply: FastifyReply) => {
-    const started = Date.now()
     let info: { Version: string; ServerName: string; OperatingSystem: string; Id: string } | null = null
     let sessions: EmbySession[] = []
     let counts: Record<string, number> | null = null
@@ -110,7 +117,22 @@ export async function libraryRoutes(app: FastifyInstance) {
     } catch {
       if (adminView) return reply.code(502).send({ error: '无法连接 Emby 服务器' })
     }
-    const watched = sessions.filter((s) => s.NowPlayingItem).map(watchRow)
+    const watchedSessions = sessions.filter((s) => s.NowPlayingItem)
+    const episodeIds = watchedSessions
+      .filter((s) => s.NowPlayingItem?.Type === 'Episode' && !s.NowPlayingItem.SeriesId)
+      .map((s) => s.NowPlayingItem!.Id)
+    const seriesIdsByEpisode = new Map<string, string>()
+    if (episodeIds.length) {
+      try {
+        const res = await emby.get<{ Items?: Array<{ Id: string; SeriesId?: string }> }>(
+          '/emby/Items?Ids=' + [...new Set(episodeIds)].join(',') + '&Fields=SeriesId',
+        )
+        for (const item of res?.Items || []) {
+          if (item.SeriesId) seriesIdsByEpisode.set(item.Id, item.SeriesId)
+        }
+      } catch {}
+    }
+    const watched = watchedSessions.map((s) => watchRow(s, s.NowPlayingItem?.Id ? seriesIdsByEpisode.get(s.NowPlayingItem.Id) : null))
     const pending = db.prepare("SELECT COUNT(*) AS n FROM media_requests WHERE status = 'pending'").get() as { n: number }
     const members = db.prepare('SELECT COUNT(*) AS n FROM panel_users').get() as { n: number }
     // 概览左栏的待处理清单，只取最近几条，完整列表去求片管理页
@@ -122,7 +144,6 @@ export async function libraryRoutes(app: FastifyInstance) {
 
     return {
       online: Boolean(info),
-      latencyMs: Date.now() - started,
       embyPublicUrl: displaySettings().embyPublicUrl,
       server: info
         ? {
@@ -163,60 +184,58 @@ export async function libraryRoutes(app: FastifyInstance) {
   app.get('/api/admin/dashboard', { preHandler: requireAdmin }, dashboard(true))
   app.get('/api/dashboard', { preHandler: requireMember }, dashboard(false))
 
-  // 片库：媒体库清单 + 最近入库的片子
+  // Browse Emby items only; TMDB IDs narrow this same list and never query the TMDB catalog.
   const libraryList = async (req: FastifyRequest, reply: FastifyReply) => {
-    const q = req.query as { library?: string; q?: string; start?: string; limit?: string }
-    const start = Math.max(0, Math.trunc(Number(q.start)) || 0)
+    const q = req.query as { library?: string; q?: string; kind?: string; tmdb?: string; start?: string; limit?: string }
+    const offset = Number(q.start)
+    const start = Number.isSafeInteger(offset) && offset >= 0 ? offset : 0
     const limit = Math.min(120, Math.max(12, Math.trunc(Number(q.limit)) || 60))
+    const kind = q.kind || ''
+    const term = String(q.q || '').trim().slice(0, 160)
+    const tmdbId = String(q.tmdb || '').trim()
+    if (kind && kind !== 'movie' && kind !== 'series') return reply.code(400).send({ error: '无效的影视类型' })
+    if (tmdbId && (term || !parseMovieKey('movie:' + tmdbId))) {
+      return reply.code(400).send({ error: '请输入有效的 TMDB ID，并单独搜索' })
+    }
+    const types = kind === 'movie' ? ['Movie'] : kind === 'series' ? ['Series'] : ['Movie', 'Series']
     const posterSource = libraryPosterSource()
     const tmdbConfigured = posterSource === 'tmdb' && tmdbReady()
-    let libs: Array<{ Name: string; ItemId: string; CollectionType?: string }> = []
+    let libraries: Array<{ id: string; name: string; type: string | null; count: null }>
     try {
-      libs = await emby.libraries()
+      libraries = (await emby.libraries()).map((lib) => ({
+        id: lib.ItemId, name: lib.Name, type: lib.CollectionType || null, count: null,
+      }))
     } catch {
       return reply.code(502).send({ error: '无法连接 Emby 服务器' })
     }
-
-    // 每个库的条目也按影片去重，避免多版本把数量撑大
-    const libraries = await Promise.all(
-      libs.map(async (l) => {
-        try {
-          const params = new URLSearchParams({
-            ParentId: l.ItemId,
-            Recursive: 'true',
-            IncludeItemTypes: 'Movie,Series',
-            Limit: '1000',
-            Fields: 'ProductionYear',
-          })
-          const res = await emby.get<{ Items?: EmbyItem[] }>('/emby/Items?' + params.toString())
-          const set = new Set<string>()
-          for (const it of res.Items || []) set.add((it.Type || '') + '|' + it.Name + '|' + (it.ProductionYear ?? ''))
-          return { id: l.ItemId, name: l.Name, type: l.CollectionType || null, count: set.size }
-        } catch {
-          return { id: l.ItemId, name: l.Name, type: l.CollectionType || null, count: null }
-        }
-      }),
-    )
+    if (q.library && !libraries.some((lib) => lib.id === q.library)) {
+      return reply.code(404).send({ error: '该媒体库不存在，请重新选择' })
+    }
 
     const params = new URLSearchParams({
       Recursive: 'true',
-      IncludeItemTypes: 'Movie,Series',
+      IncludeItemTypes: types.join(','),
+      IsPlaceHolder: 'false',
       SortBy: 'DateCreated',
       SortOrder: 'Descending',
       StartIndex: String(start),
       Limit: String(limit),
-      Fields: 'ProductionYear,RunTimeTicks,CommunityRating' + (posterSource === 'tmdb' ? ',ProviderIds' : ''),
+      Fields: 'ProductionYear,RunTimeTicks,CommunityRating' + (posterSource === 'tmdb' || tmdbId ? ',ProviderIds' : ''),
     })
     if (q.library) params.set('ParentId', q.library)
-    if (q.q) { params.delete('SortBy'); params.delete('SortOrder'); params.set('SearchTerm', q.q); params.set('SortName', 'SortName') }
+    if (term) {
+      params.delete('SortBy')
+      params.delete('SortOrder')
+      params.set('SearchTerm', term)
+    }
+    if (tmdbId) params.set('AnyProviderIdEquals', 'tmdb.' + tmdbId)
 
     let items: EmbyItem[] = []
     let total = 0
     try {
       const res = await emby.get<{ Items?: EmbyItem[]; TotalRecordCount?: number }>('/emby/Items?' + params.toString())
       items = res.Items || []
-      // Emby 在 SearchTerm 下可能返回 0，但实际有命中，所以 0 视为未知
-      total = res.TotalRecordCount || items.length
+      total = res.TotalRecordCount ?? 0
     } catch {
       return reply.code(502).send({ error: '读取媒体列表失败' })
     }
@@ -229,17 +248,19 @@ export async function libraryRoutes(app: FastifyInstance) {
     const fetched = items.length
     const unique = new Map<string, EmbyItem>()
     for (const it of items) {
-      const key = (it.Type || '') + '|' + it.Name + '|' + (it.ProductionYear ?? '')
+      if (!it.Id || !types.includes(it.Type) || it.LocationType === 'Virtual' || it.IsPlaceHolder || it.IsMissing) continue
+      if (tmdbId && movieKeyOf(it)?.split(':')[1] !== tmdbId) continue
+      const key = JSON.stringify([it.Type, it.Name, it.ProductionYear ?? null])
       const previous = unique.get(key)
       if (!previous || priority(it) > priority(previous)) unique.set(key, it)
     }
-    const hasMore = fetched > 0 && start + fetched < total
+    // Advance by Emby's raw offsets, even if a page contained versions or placeholders.
+    const hasMore = fetched > 0 && (total > 0 ? start + fetched < total : fetched === limit)
     return {
       libraries,
       posterSource,
       tmdbConfigured,
-      // 没有下一页时用去重后的真实条数，避免把多版本条目算进总数
-      total: hasMore ? total : start + unique.size,
+      total: hasMore ? Math.max(total, start + fetched) : start + unique.size,
       hasMore,
       nextStart: start + fetched,
       items: [...unique.values()].slice(0, limit).map((it) => {
@@ -249,6 +270,7 @@ export async function libraryRoutes(app: FastifyInstance) {
           name: it.Name,
           type: it.Type,
           year: it.ProductionYear ?? null,
+          premiereDate: /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(it.PremiereDate ?? '') ? it.PremiereDate!.slice(0, 10) : null,
           rating: it.CommunityRating ?? null,
           runtimeMin: ticksToMin(it.RunTimeTicks),
           poster: posterSource === 'tmdb'

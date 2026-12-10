@@ -1,0 +1,36 @@
+/* Horizontal choices share a quiet rail and one warm selected surface. */
+.segments {
+  display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: 2px; min-width: 0; max-width: 100%; padding: 4px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: var(--shadow-sm);
+}
+.segments > .segment-option {
+  position: relative; display: inline-flex; flex: var(--segment-flex, 0 1 auto); align-items: center; justify-content: center;
+  gap: var(--segment-gap, 6px); min-width: 0; min-height: var(--segment-height, 28px); padding: var(--segment-padding, 3px 10px);
+  border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500;
+  line-height: 18px; white-space: nowrap; cursor: pointer; transition: background .16s, color .16s;
+}
+.segments > .segment-option:where(:not(:disabled, :has(input:disabled)):hover) { color: var(--ink); background: var(--surface-2); }
+.segments > .segment-option:where([aria-pressed="true"], :has(input:checked)) {
+  color: var(--ink); background: var(--accent-soft); font-weight: 650;
+}
+.segment-icon {
+  flex: none; width: var(--segment-icon-size, 14px); height: var(--segment-icon-size, 14px);
+  color: var(--muted); transition: color .16s;
+}
+.segment-icon[data-tone="sky"] { --segment-icon-active: #0284c7; }
+.segment-icon[data-tone="emerald"] { --segment-icon-active: #087c56; }
+.segment-icon[data-tone="rose"] { --segment-icon-active: var(--danger); }
+:root.dark .segment-icon[data-tone="sky"] { --segment-icon-active: #38bdf8; }
+:root.dark .segment-icon[data-tone="emerald"] { --segment-icon-active: #34d399; }
+.segment-option:where([aria-pressed="true"], :has(input:checked)) .segment-icon { color: var(--segment-icon-active, var(--warn-ink)); }
+.segment-option:is(:disabled, :has(input:disabled)) { opacity: .55; cursor: default; }
+.segment-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.segment-option .tab-count {
+  flex: none; min-width: 16px; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px;
+  background: var(--surface-2); color: var(--muted); font-size: 10.5px; font-weight: 600;
+  line-height: 1; text-align: center; font-variant-numeric: tabular-nums;
+}
+.segment-option[aria-pressed="true"] .tab-count { border-color: var(--line); background: var(--surface); color: var(--ink-2); }
+@media (max-width: 760px) {
+  .segments { --segment-height: 34px; }
+}

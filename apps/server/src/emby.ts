@@ -49,6 +49,7 @@ export interface EmbySession {
     Name: string
     Type: string
     SeriesName?: string
+    SeriesId?: string
     IndexNumber?: number
     ParentIndexNumber?: number
     RunTimeTicks?: number

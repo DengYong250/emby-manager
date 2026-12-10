@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { db, audit } from '../db.js'
 import { requireAdmin, requireMember } from '../session.js'
 import { tmdbResolve, tmdbSearch, tmdbReady, TmdbError } from '../tmdb.js'
+import { getAvatar } from '../avatars.js'
 
 interface ReqRow {
   id: number
@@ -46,6 +47,7 @@ function shape(row: ReqRow, actor: string) {
     adminNote: row.admin_note,
     version: row.version,
     requester: row.user_name,
+    requesterAvatar: row.user_id !== null ? getAvatar(row.user_id) : row.user_name === '管理员' ? getAvatar(0) : null,
     supporters,
     nudges,
     mineSupport,

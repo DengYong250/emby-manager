@@ -1,9 +1,23 @@
 import type { SVGProps } from "react";
 
+// Member navigation uses the Lucide shapes used by EMOS Console.
+const EMOS_NAV_ICONS = new Set(["dashboard", "navFilm", "navHistory", "navSearch"]);
+
 const PATHS: Record<string, string> = {
+  server: "M4 3h16v7H4zM4 14h16v7H4zM7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6",
+  copy: "M9 9h12v12H9zM5 15H3V3h12v2",
+  activity: "M3 12h4l3-8 4 16 3-8h4",
+  dashboard: "M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1ZM4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z",
+  navFilm: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18M17 7.5h4M17 16.5h4",
+  navHistory: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
+  navSearch: "m21 21-4.34-4.34M19 11a8 8 0 1 0-16 0 8 8 0 0 0 16 0Z",
   overview: "M3.5 10.2 12 3.5l8.5 6.7V20a.8.8 0 0 1-.8.8h-5.2v-6.3H9.5v6.3H4.3a.8.8 0 0 1-.8-.8Z",
   library: "M4 4.5h3.2v15H4zM9.9 4.5h3.2v15H9.9zM15.7 4.9l3.1.7-2.9 14.5-3.1-.7z",
   plays: "M7.5 4.8v14.4L20 12z",
+  circlePlay: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM10 8l6 4-6 4z",
+  circleCheck: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM7.5 12l3 3 6-6",
+  circleHelp: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.7-3 4M12 17h.01",
+  refresh: "M20 11a8.1 8.1 0 0 0-14.3-5.9L3 8m0-5v5h5m-4 5a8.1 8.1 0 0 0 14.3 5.9L21 16m-5 0h5v5",
   requests: "M5 5h14v14H5zM8.2 9.2h7.6M8.2 12.4h7.6M8.2 15.6h4.6",
   invites: "M4 7.5 12 12l8-4.5M4 6h16v12H4z",
   users: "M9 11.3a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8ZM3.5 20c.5-3.4 2.8-5.2 5.5-5.2s5 1.8 5.5 5.2M16.3 4.9a3.1 3.1 0 0 1 0 6M17.6 14.8c2 .6 3.2 2.4 3.5 5.2",
@@ -25,6 +39,10 @@ const PATHS: Record<string, string> = {
   sort: "M7.5 4.8v14.4M7.5 19.2 4.4 16M7.5 19.2l3.1-3.2M16.5 19.2V4.8M16.5 4.8 13.4 8M16.5 4.8l3.1 3.2",
   check: "M5 12.7 9.7 17.4 19 7.6",
   close: "M6.2 6.2 17.8 17.8M17.8 6.2 6.2 17.8",
+  chevronDown: "m6 9 6 6 6-6",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 10v6m4-6v6",
+  sparkles: "M9 2l1.8 5.2L16 9l-5.2 1.8L9 16l-1.8-5.2L2 9l5.2-1.8L9 2Zm9 11v6m-3-3h6m-3-14v4m-2-2h4",
   external: "M14 4.5h5.5V10M19.5 4.5 11.2 12.8M17 14.4v4a1 1 0 0 1-1 1H5.6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4",
   bell: "M8 10.2a4 4 0 0 1 8 0c0 2.9.7 4.5 1.7 5.7.5.6.1 1.5-.7 1.5H7c-.8 0-1.2-.9-.7-1.5 1-1.2 1.7-2.8 1.7-5.7ZM10.4 20a1.9 1.9 0 0 0 3.2 0",
   user: "M12 11.4a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2ZM5 20c.6-3.6 3.3-5.5 7-5.5s6.4 1.9 7 5.5",
@@ -44,7 +62,7 @@ export function Icon({
       height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.7}
+      strokeWidth={EMOS_NAV_ICONS.has(name) ? 2 : 1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

@@ -26,6 +26,16 @@ const SCHEMA = [
   '  created_at TEXT NOT NULL DEFAULT (datetime(\'now\')),',
   '  last_seen_at TEXT',
   ');',
+  'CREATE TABLE IF NOT EXISTS panel_avatars (',
+  '  owner_id INTEGER PRIMARY KEY,',
+  '  member_id INTEGER UNIQUE REFERENCES panel_users(id) ON DELETE CASCADE,',
+  '  preset TEXT,',
+  '  image_id TEXT UNIQUE,',
+  '  png BLOB,',
+  '  CHECK (owner_id = COALESCE(member_id, 0)),',
+  '  CHECK ((preset IS NOT NULL AND image_id IS NULL AND png IS NULL) OR',
+  '         (preset IS NULL AND image_id IS NOT NULL AND png IS NOT NULL))',
+  ');',
   'CREATE TABLE IF NOT EXISTS sessions (',
   '  id TEXT PRIMARY KEY,',
   '  user_id INTEGER,',
@@ -43,10 +53,12 @@ const SCHEMA = [
   '  item_name TEXT,',
   '  item_type TEXT,',
   '  series_name TEXT,',
+  '  series_id TEXT,',
   '  season INTEGER,',
   '  episode INTEGER,',
   '  started_at TEXT NOT NULL,',
   '  ended_at TEXT,',
+  '  deleted_at TEXT,',
   '  duration_sec INTEGER DEFAULT 0,',
   '  position_sec INTEGER DEFAULT 0,',
   '  method TEXT,',
@@ -136,6 +148,8 @@ function ensureColumn(table: string, column: string, decl: string): boolean {
   db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + decl)
   return true
 }
+ensureColumn('play_records', 'series_id', 'TEXT')
+ensureColumn('play_records', 'deleted_at', 'TEXT')
 ensureColumn('media_requests', 'catalog_key', 'TEXT')
 ensureColumn('media_requests', 'original', 'TEXT')
 ensureColumn('media_requests', 'kind', 'TEXT')

@@ -1,15 +1,22 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { copyText } from '../clipboard'
 import { Icon } from './Icon'
 import { SearchField } from './plaza'
+import { SegmentIcon, type SegmentTone } from './SegmentIcon'
+import './playback-history.css'
 
 export interface HistoryItem {
   key: string
+  recordId: number
   title: string
   episode: string | null
   name: string | null
   type: string | null
+  season: number | null
+  canGroupSeries: boolean
+  user?: string | null
   poster: string | null
-  plays: number
+  tmdbId: string | null
   lastAt: string
   positionSec: number
   runtimeSec: number | null
@@ -18,122 +25,224 @@ export interface HistoryItem {
   player: string | null
 }
 
-type HistoryTab = 'all' | 'playing' | HistoryItem['status']
+type HistoryFilter = { label: string; icon: string; tone: SegmentTone; pressed: boolean; onClick: () => void; title?: string }
 
-const TAB_LABELS: Record<HistoryTab, string> = {
-  all: '全部记录', playing: '正在播放', watching: '未看完', done: '已看完',
+const recordDate = new Intl.DateTimeFormat('sv-SE', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+})
+
+export function isSeries(item: HistoryItem): boolean {
+  return Boolean(item.episode) || item.type === 'Episode' || item.type === 'Series'
+}
+
+export function isMovie(item: HistoryItem): boolean {
+  return !item.episode && (!item.type || item.type === 'Movie' || item.type === 'Film')
+}
+
+export function useHistoryFilters<T extends HistoryItem>(items: readonly T[] | undefined) {
+  const [status, setStatus] = useState<'all' | HistoryItem['status']>('all')
+  const [kind, setKind] = useState<'all' | 'series' | 'movie'>('all')
+  const [query, setQuery] = useState('')
+  const keyword = query.trim().toLowerCase()
+  const rows = (items ?? []).filter((item) =>
+    (kind === 'all' || (kind === 'movie' ? isMovie(item) : isSeries(item))) &&
+    (status === 'all' || item.status === status) &&
+    (!keyword || [item.user, item.title, item.name, item.episode, item.tmdbId].join(' ').toLowerCase().includes(keyword)),
+  )
+  function resetTabs() { setKind('all'); setStatus('all') }
+  const filters: HistoryFilter[] = [
+    { label: '全部', icon: 'stack', tone: 'sky', pressed: kind === 'all' && status === 'all', onClick: resetTabs },
+    { label: '电视剧', icon: 'tv', tone: 'sky', pressed: kind === 'series', onClick: () => setKind((v) => v === 'series' ? 'all' : 'series') },
+    { label: '电影', icon: 'film', tone: 'amber', pressed: kind === 'movie', onClick: () => setKind((v) => v === 'movie' ? 'all' : 'movie') },
+    { label: '播放中', icon: 'circlePlay', tone: 'amber', pressed: status === 'watching', title: '未播完的记录', onClick: () => setStatus((v) => v === 'watching' ? 'all' : 'watching') },
+    { label: '已播完', icon: 'check', tone: 'emerald', pressed: status === 'done', onClick: () => setStatus((v) => v === 'done' ? 'all' : 'done') },
+  ]
+  return {
+    rows, filters, query, setQuery, filtered: Boolean(keyword) || status !== 'all' || kind !== 'all',
+    reset: () => { setQuery(''); resetTabs() },
+  }
 }
 
 function playbackDate(iso: string): Date {
   return new Date(iso.includes('T') || iso.endsWith('Z') ? iso : iso.replace(' ', 'T') + 'Z')
 }
 
-export function historyTime(iso: string, relative = false): string {
-  const d = playbackDate(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  if (relative) {
-    const diff = Date.now() - d.getTime()
-    if (diff < 60_000) return '刚刚'
-    if (diff < 3600_000) return Math.floor(diff / 60_000) + ' 分钟前'
-    if (diff < 86400_000) return Math.floor(diff / 3600_000) + ' 小时前'
-  }
-  return d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) + ' ' + d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+export function historyTime(iso: string): string {
+  const date = playbackDate(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) + ' ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
-function clock(seconds: number): string {
+function historyClock(seconds: number): string {
   const t = Math.max(0, Math.floor(seconds || 0))
   const h = Math.floor(t / 3600)
-  const m = Math.floor(t / 60) % 60
+  const m = String(Math.floor(t / 60) % 60).padStart(2, '0')
   const s = String(t % 60).padStart(2, '0')
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+  return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`
 }
 
-export function HistoryCard({ item, playing, viewer, viewerCount, action }: {
-  item: HistoryItem
-  playing?: boolean
-  viewer?: string
-  viewerCount?: number
-  action?: ReactNode
+export function HistoryView({ title, count, total, summary, filters, query, onQuery, placeholder, filtered, onReset,
+  refreshing, refreshDisabled, onRefresh, error, notice, tools, emptyHint, children }: {
+  title: string
+  count: number
+  total: number | null
+  summary?: Array<{ label: string; value: ReactNode }>
+  filters: HistoryFilter[]
+  query: string
+  onQuery: (value: string) => void
+  placeholder: string
+  filtered: boolean
+  onReset: () => void
+  refreshing: boolean
+  refreshDisabled?: boolean
+  onRefresh: () => void
+  error: string
+  notice?: string
+  tools?: ReactNode
+  emptyHint: string
+  children: ReactNode
 }) {
-  const [failedPoster, setFailedPoster] = useState<string | null>(null)
-  const title = item.title + (item.episode ? ' · ' + item.episode : '')
-  const subtitle = [item.name !== item.title && item.name, viewer, item.player || '未知播放器'].filter(Boolean).join(' · ')
-  const percent = item.percent === null ? null : Math.max(0, Math.min(100, item.percent))
-  const status = playing ? '播放中' : TAB_LABELS[item.status]
-  const tagClass = playing ? 'tag tag-ok' : item.status === 'done' ? 'tag' : 'tag tag-warn'
-  const date = playbackDate(item.lastAt)
+  const countLabel = total === null ? '—' : !filtered && total > 0 ? `${count} / ${total}` : count
+  const badge = <span role="status">{countLabel}<span className="sr-only"> 条记录</span></span>
+  const busy = refreshing || refreshDisabled
 
   return (
-    <article className="history-card">
-      {item.poster && item.poster !== failedPoster ? (
-        <img className="history-poster" src={item.poster} alt="" loading="lazy" decoding="async" onError={() => setFailedPoster(item.poster)} />
-      ) : (
-        <div className="history-poster blank" aria-hidden="true"><Icon name="film" size={18} /></div>
-      )}
-      <div className="history-main">
-        <div className="history-title" title={title}>
-          {item.title}{item.episode && <span className="history-ep"> · {item.episode}</span>}
+    <div className="page playback-history">
+      <header className="record-heading">
+        <span className="record-heading-icon"><Icon name="circlePlay" size={20} /></span>
+        <div className="record-heading-title">
+          <h1>{title}</h1>
+          {summary?.length ? (
+            <details className="record-totals">
+              <summary className="record-count num" title="查看累计统计">{badge}</summary>
+              <dl className="record-summary num">
+                {summary.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              </dl>
+            </details>
+          ) : <span className="record-count num">{badge}</span>}
         </div>
-        <div className="history-sub" title={subtitle}>{subtitle}</div>
-        {percent !== null && (
-          <div className="watch-bar history-bar" role="progressbar" aria-label="播放进度" aria-valuenow={percent}>
-            <i style={{ width: `${percent}%` }} />
-          </div>
-        )}
-        <div className="history-progress num">
-          {item.runtimeSec ? `${clock(item.positionSec)} / ${clock(item.runtimeSec)}` : `看到 ${clock(item.positionSec)}`}
+        <button className="record-button record-refresh" type="button" onClick={onRefresh} disabled={busy} aria-busy={refreshing}>
+          <Icon name="refresh" size={14} />刷新
+        </button>
+      </header>
+
+      <div className="record-tools">
+        <div className="segments record-segments" role="group" aria-label={`筛选${title}`}>
+          {filters.map(({ label, icon, tone, pressed, title: hint, onClick }) => (
+            <button key={label} className="segment-option" type="button" aria-pressed={pressed} title={hint} onClick={onClick}>
+              <SegmentIcon name={icon} tone={tone} />{label}
+            </button>
+          ))}
+        </div>
+        <div className="record-tools-right" data-has-extra={tools ? '' : undefined}>
+          <SearchField value={query} onChange={onQuery} placeholder={placeholder} label={`搜索${title}`} />
+          {tools}
         </div>
       </div>
-      <div className="history-side">
-        <div className="play-side-meta">
-          <span className={tagClass}>{status}</span>
-          <time className="tiny muted" dateTime={Number.isNaN(date.getTime()) ? undefined : date.toISOString()} title={historyTime(item.lastAt)}>{historyTime(item.lastAt, true)}</time>
-          <span className="tiny muted">看过 {item.plays} 次{viewerCount && viewerCount > 1 ? ` · ${viewerCount} 人` : ''}</span>
-        </div>
-        {action}
-      </div>
-    </article>
+
+      {notice && <p className="record-notice" role="status">{notice}</p>}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {total === null ? (
+        refreshing && <div className="record-loading" role="status">正在读取记录…</div>
+      ) : count === 0 ? (
+        <section className="record-empty" aria-labelledby="record-empty-title">
+          <span className="record-empty-icon"><Icon name="navFilm" size={28} /></span>
+          <h2 id="record-empty-title">{filtered ? `未找到符合条件的${title}` : `暂无${title}`}</h2>
+          <p>{filtered ? '换个关键词，或重置筛选。' : emptyHint}</p>
+          <button className="btn btn-sm" type="button" disabled={busy} onClick={filtered ? onReset : onRefresh}>
+            <Icon name={filtered ? 'close' : 'refresh'} size={14} />{filtered ? '重置筛选' : '刷新记录'}
+          </button>
+        </section>
+      ) : <div className="record-list" aria-busy={refreshing}>{children}</div>}
+    </div>
   )
 }
 
-export function HistoryToolbar<T extends HistoryTab>({ tabs, tab, counts, onTab, query, onQuery, placeholder, onRefresh, refreshing, refreshDisabled, children }: {
-  tabs: readonly T[]
-  tab: T
-  counts: Record<T, number>
-  onTab: (tab: T) => void
-  query: string
-  onQuery: (query: string) => void
-  placeholder: string
-  onRefresh: () => void
-  refreshing: boolean
-  refreshDisabled?: boolean
-  children?: ReactNode
-}) {
+function HistoryPoster({ poster, tv }: { poster: string | null; tv: boolean }) {
+  const [failedPoster, setFailedPoster] = useState<string | null>(null)
+  return poster && poster !== failedPoster ? (
+    <img className="record-art" src={poster} alt="" loading="lazy" decoding="async" onError={() => setFailedPoster(poster)} />
+  ) : (
+    <div className="record-art blank" aria-hidden="true"><Icon name={tv ? 'tv' : 'film'} size={24} /></div>
+  )
+}
+
+function TmdbCopy({ id }: { id: string }) {
+  const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null)
+  useEffect(() => {
+    if (!feedback) return
+    const timer = window.setTimeout(() => setFeedback(null), 2200)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
+
+  const label = `复制 TMDB 编号 ${id}`
+  const message = feedback === 'copied' ? '已复制 TMDB 编号' : feedback === 'failed' ? '复制失败，请手动复制编号' : ''
   return (
-    <div className="board-tools plaza-filters" role="group" aria-label="播放记录筛选">
-      <div className="status-tabs" role="group" aria-label="按播放状态筛选">
-        {tabs.map((key) => (
-          <button key={key} type="button" className={'status-tab' + (tab === key ? ' active' : '')} data-status={key}
-            aria-pressed={tab === key} onClick={() => onTab(key)}>
-            {key !== 'all' && <i aria-hidden="true" />}
-            {TAB_LABELS[key]}
-            <span className="tab-count num">{counts[key]}</span>
-          </button>
-        ))}
+    <>
+      <button type="button" className="record-chip record-tmdb num" data-copy-state={feedback ?? undefined}
+        title={message || label} aria-label={label} onClick={async () => setFeedback(await copyText(id) ? 'copied' : 'failed')}>
+        TMDB: <span>{id}</span><Icon name={feedback === 'copied' ? 'check' : feedback === 'failed' ? 'close' : 'copy'} size={12} />
+      </button>
+      <span className="sr-only" role="status">{message}</span>
+    </>
+  )
+}
+
+export function HistoryCard({ item, viewer, action }: {
+  item: HistoryItem
+  viewer?: string
+  action?: ReactNode
+}) {
+  const tv = isSeries(item)
+  const movie = isMovie(item)
+  const done = item.status === 'done'
+  const measured = item.runtimeSec && item.runtimeSec > 0 ? item.positionSec / item.runtimeSec * 100 : item.percent
+  const percent = measured != null && Number.isFinite(measured) ? Math.max(0, Math.min(100, measured)) : null
+  const position = historyClock(item.positionSec)
+  const runtime = item.runtimeSec ? historyClock(item.runtimeSec) : null
+  const date = playbackDate(item.lastAt)
+  const validDate = !Number.isNaN(date.getTime())
+
+  return (
+    <article className="record-card" data-status={item.status} data-has-action={action ? '' : undefined}>
+      <div className="record-cover">
+        <HistoryPoster poster={item.poster} tv={tv} />
+        {percent !== null && <span className="record-cover-track" aria-hidden="true"><i style={{ width: `${percent}%` }} /></span>}
       </div>
-      <label className="select-fallback plaza-status-select">
-        <span className="sr-only">按播放状态筛选</span>
-        <select value={tab} onChange={(e) => { const next = tabs.find((key) => key === e.currentTarget.value); if (next) onTab(next) }}>
-          {tabs.map((key) => <option key={key} value={key}>{TAB_LABELS[key]}（{counts[key]}）</option>)}
-        </select>
-      </label>
-      {children}
-      <div className="plaza-filters-search">
-        <SearchField value={query} onChange={onQuery} placeholder={placeholder} label="搜索播放记录" />
-        <button className="btn btn-ghost btn-sm" type="button" onClick={onRefresh} disabled={refreshing || refreshDisabled}>
-          {refreshing ? '读取中…' : '刷新'}
-        </button>
+      <div className="record-body">
+        <div className="record-card-heading">
+          <h2>{item.title}</h2>
+          <span className="record-chip" data-tone={tv ? 'sky' : movie ? 'amber' : undefined}>
+            <Icon name={tv ? 'tv' : 'film'} size={12} />{tv ? '电视剧' : movie ? '电影' : '视频'}
+          </span>
+          {item.episode && <span className="record-chip num">{item.episode}</span>}
+          <span className="record-chip" data-tone={done ? 'green' : undefined}>
+            <Icon name={done ? 'check' : 'circlePlay'} size={12} />
+            {done ? '已播完' : percent === null ? '观看中' : `观看中 (${Math.round(percent)}%)`}
+          </span>
+          <time className="record-time num" dateTime={validDate ? date.toISOString() : undefined}>
+            <Icon name="clock" size={14} /> {validDate ? recordDate.format(date) : '—'}
+          </time>
+        </div>
+        {item.name && item.name !== item.title && <p className="record-episode">{item.name}</p>}
+        <div className="record-progress num">
+          <div className="record-duration">
+            <span>{runtime ? <><b>{position}</b> / {runtime}</> : <>看到 <b>{position}</b></>}</span>
+            {percent !== null && <strong>{percent.toFixed(1)}%</strong>}
+          </div>
+          {percent !== null && <div className="record-track" role="progressbar" aria-label="播放进度" aria-valuenow={percent}>
+            <i style={{ width: `${percent}%` }} />
+          </div>}
+        </div>
+        <div className="record-meta">
+          {viewer && <span className="record-chip" title={`观看用户：${viewer}`}>
+            <Icon name="user" size={12} /><span>{viewer}</span>
+          </span>}
+          {item.tmdbId && <TmdbCopy key={item.tmdbId} id={item.tmdbId} />}
+          <span className="record-chip" title={item.player || undefined}><Icon name="tv" size={12} /><span>{item.player || '未知播放器'}</span></span>
+        </div>
       </div>
-    </div>
+      {action && <div className="record-actions">{action}</div>}
+    </article>
   )
 }

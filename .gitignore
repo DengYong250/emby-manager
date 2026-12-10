@@ -14,3 +14,11 @@ dist/
 *.tar.gz
 *.sha256
 *.pid
+
+# Local browser verification screenshots
+/dashboard-desktop.png
+/dashboard-mobile.png
+/panel-admin-*.png
+/panel-member-*.png
+/playing-active-*.png
+/playing-empty-*.png

@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
+import { api, ApiError, type ProfileAvatar } from '../api'
+import { Avatar } from '../components/Avatar'
 import { EmptyState } from '../components/EmptyState'
 import { Icon } from '../components/Icon'
 import { SearchField } from '../components/plaza'
+import { SegmentIcon } from '../components/SegmentIcon'
 
 export interface Member {
   id: string
   name: string
+  avatar: ProfileAvatar | null
   role: string
   isAdmin: boolean
   disabled: boolean
@@ -20,12 +23,6 @@ export interface Member {
   inviteNote: string | null
   online: boolean
   nowPlaying: string | null
-}
-
-function avatar(name: string): { hue: number; char: string } {
-  let sum = 0
-  for (const c of name) sum += c.codePointAt(0) || 0
-  return { hue: sum % 4, char: Array.from(name)[0]?.toUpperCase() || '?' }
 }
 
 function fmt(iso: string | null): string {
@@ -98,19 +95,20 @@ export default function Users() {
     <div className="page plaza-page">
       <div className="page-head"><h1>用户</h1></div>
       <div className="board-tools plaza-filters" aria-label="成员筛选">
-        <div className="filter-strip" role="group" aria-label="按成员类型筛选">
+        <div className="segments filter-strip" role="group" aria-label="按成员类型筛选">
           {([
-            ['all', '总用户', rows ? rows.length : 0],
-            ['admin', '管理员', adminCount],
-            ['active', '活跃用户', activeCount],
-          ] as const).map(([key, label, n]) => (
+            ['all', '总用户', rows ? rows.length : 0, 'users', 'sky'],
+            ['admin', '管理员', adminCount, 'shield', 'amber'],
+            ['active', '活跃用户', activeCount, 'activity', 'emerald'],
+          ] as const).map(([key, label, n, icon, tone]) => (
             <button
               key={key}
               type="button"
+              className="segment-option"
               aria-pressed={tab === key}
               onClick={() => setTab(key)}
             >
-              {label}
+              <SegmentIcon name={icon} tone={tone} />{label}
               <span className="tab-count num">{n}</span>
             </button>
           ))}
@@ -139,7 +137,6 @@ export default function Users() {
       ) : (
         <div className="member-grid">
           {visible.map((u) => {
-            const a = avatar(u.name)
             const note = u.inviteNote ? `(${u.inviteNote})` : ''
             const st = u.disabled
               ? { label: u.expired ? '到期停用' : '已停用', cls: 'tag-warn' }
@@ -149,7 +146,7 @@ export default function Users() {
             return (
               <article className="member-card" key={u.id}>
                 <div className="member-top">
-                  <span className={'avatar lg hue-' + a.hue + (u.online ? ' on' : '')} aria-hidden="true">{a.char}</span>
+                  <Avatar name={u.name} avatar={u.avatar} className={u.online ? 'lg on' : 'lg'} />
                   <div className="member-id">
                     <span className="member-name" title={u.name + note}>
                       <span className="member-name-text">

@@ -4,6 +4,7 @@ import { createSession, destroySession, readSession, setSessionCookie, requireAd
 import { db, audit } from '../db.js'
 import { emby } from '../emby.js'
 import { adminUsername, setupDone, verifyAdmin } from '../admin.js'
+import { getAvatar } from '../avatars.js'
 
 export async function authRoutes(app: FastifyInstance) {
   app.post('/api/admin/logout', async (req, reply) => {
@@ -17,7 +18,7 @@ export async function authRoutes(app: FastifyInstance) {
       await emby.systemInfo()
       embyOk = true
     } catch {}
-    return { role: 'admin', username: adminUsername(), emby: embyOk }
+    return { role: 'admin', username: adminUsername(), emby: embyOk, avatar: getAvatar(0) }
   })
 
   // 统一登录：管理员密码 → 控制台；Emby 管理员账号 → 控制台；普通 Emby 账号 → 成员页
@@ -85,8 +86,8 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/api/me', async (req) => {
     const s = readSession(req)
     if (!s) return { loggedIn: false }
-    if (s.role === 'admin') return { loggedIn: true, role: 'admin', name: '管理员' }
+    if (s.role === 'admin') return { loggedIn: true, role: 'admin', name: '管理员', avatar: getAvatar(0) }
     const u = s.user_id ? (db.prepare('SELECT name FROM panel_users WHERE id = ?').get(s.user_id) as { name: string } | undefined) : undefined
-    return { loggedIn: true, role: 'member', name: u?.name ?? '' }
+    return { loggedIn: true, role: 'member', name: u?.name ?? '', avatar: u && s.user_id ? getAvatar(s.user_id) : null }
   })
 }

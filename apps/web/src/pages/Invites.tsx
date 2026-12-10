@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, Invite } from '../api'
+import { copyText } from '../clipboard'
 import { EmptyState } from '../components/EmptyState'
 
 const STATE_LABEL: Record<string, [string, string]> = {
@@ -10,31 +11,6 @@ const STATE_LABEL: Record<string, [string, string]> = {
 }
 
 type CopyTarget = 'code' | 'link'
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    // Clipboard API may be unavailable when the panel is open over HTTP.
-    const active = document.activeElement
-    const field = document.createElement('textarea')
-    field.value = text
-    field.readOnly = true
-    field.style.cssText = 'position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none'
-    document.body.append(field)
-    try {
-      field.focus({ preventScroll: true })
-      field.select()
-      return document.execCommand('copy')
-    } catch {
-      return false
-    } finally {
-      field.remove()
-      if (active instanceof HTMLElement) active.focus({ preventScroll: true })
-    }
-  }
-}
 
 export default function Invites() {
   const [rows, setRows] = useState<Invite[]>([])

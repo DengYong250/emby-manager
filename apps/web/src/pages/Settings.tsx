@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, type DisplaySettings } from '../api'
 import { Icon } from '../components/Icon'
+import { SegmentIcon } from '../components/SegmentIcon'
 
 const ENDPOINT = '/api/admin/settings'
 
@@ -163,13 +164,14 @@ function MemberSettings({ data, tmdbReady, update }: { data: DisplaySettings; tm
           <input type="url" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://watch.example.com"
             autoComplete="off" spellCheck={false} maxLength={300} aria-describedby="settings-address-hint" disabled={busy} />
         </label>
-        <p id="settings-address-hint" className="settings-hint">仅在成员概览展示，留空则隐藏。这里的地址不会用于连接 Emby。</p>
+        <p id="settings-address-hint" className="settings-hint">仪表盘优先显示此地址，用于浏览器直连延迟测试，不影响面板后端连接。留空时成员端不显示地址。</p>
         <fieldset className="settings-source" disabled={busy} aria-describedby="settings-poster-hint">
           <legend>片库海报来源</legend>
-          <div className="settings-source-options">
+          <div className="segments settings-source-options">
             {(['emby', 'tmdb'] as const).map((value) => (
-              <label key={value} className="settings-source-option" data-selected={source === value}>
-                <input type="radio" name="library-poster-source" value={value} checked={source === value} onChange={() => setSource(value)} />
+              <label key={value} className="segment-option settings-source-option">
+                <input className="sr-only" type="radio" name="library-poster-source" value={value} checked={source === value} onChange={() => setSource(value)} />
+                <SegmentIcon name={value === 'emby' ? 'server' : 'film'} tone={value === 'emby' ? 'emerald' : 'sky'} />
                 <span><strong>{value === 'emby' ? 'Emby' : 'TMDB'}</strong><small>{value === 'emby' ? '使用库内海报' : '直接从 TMDB 加载'}</small></span>
               </label>
             ))}

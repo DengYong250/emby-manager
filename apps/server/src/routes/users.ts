@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { db, audit } from '../db.js'
 import { emby, EmbyError, type EmbyUser } from '../emby.js'
 import { requireAdmin } from '../session.js'
+import { getAvatar } from '../avatars.js'
 
 interface PanelRow {
   id: number
@@ -58,6 +59,7 @@ export async function listUsers() {
       return {
         id: u.Id,
         name: u.Name,
+        avatar: row ? getAvatar(row.id) : null,
         role: u.Policy?.IsAdministrator ? 'admin' : 'member',
         isAdmin: Boolean(u.Policy?.IsAdministrator),
         disabled: Boolean(u.Policy?.IsDisabled),

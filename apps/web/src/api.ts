@@ -22,6 +22,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T
 }
 
+export interface ProfileAvatar {
+  src: string
+  preset: string | null
+}
+
 export interface InviteInfo {
   valid: boolean
   remaining?: number
@@ -73,6 +78,7 @@ export interface RequestRow {
   adminNote: string | null
   version: number
   requester: string | null
+  requesterAvatar: ProfileAvatar | null
   supporters: number
   nudges: number
   mineSupport: boolean
@@ -86,6 +92,8 @@ export interface RequestRow {
 export interface WatchRow {
   sessionId: string
   itemId: string | null
+  seriesId: string | null
+  poster: string | null
   user: string
   userId: string | null
   title: string
@@ -117,7 +125,6 @@ export interface PendingItem {
 
 export interface DashboardData {
   online: boolean
-  latencyMs: number
   embyPublicUrl: string
   server: { name: string; version: string; os: string; id: string; embyUrl?: string; panelUrl?: string } | null
   watching: WatchRow[]
@@ -146,6 +153,7 @@ export interface LibraryItem {
   name: string
   type: string
   year: number | null
+  premiereDate?: string | null
   rating: number | null
   runtimeMin: number | null
   poster: string | null

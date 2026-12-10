@@ -8,6 +8,7 @@ import { config, PKG_ROOT } from './config.js'
 import { inviteRoutes } from './routes/invites.js'
 import { registerRoutes } from './routes/register.js'
 import { authRoutes } from './routes/auth.js'
+import { avatarRoutes } from './routes/avatars.js'
 import { userRoutes, sweepExpired } from './routes/users.js'
 import { playRoutes, pollSessions } from './routes/plays.js'
 import { requestRoutes } from './routes/requests.js'
@@ -68,6 +69,7 @@ app.addContentTypeParser(
 )
 
 await authRoutes(app)
+await app.register(avatarRoutes)
 await inviteRoutes(app)
 await registerRoutes(app)
 await userRoutes(app)

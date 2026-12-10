@@ -1,123 +1,87 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
+import { HistoryActions, useHistoryActions } from '../components/HistoryActions'
 import { Icon } from '../components/Icon'
-import { EmptyState } from '../components/EmptyState'
-import { HistoryCard, HistoryToolbar, type HistoryItem } from '../components/PlaybackHistory'
+import { HistoryCard, HistoryView, useHistoryFilters, type HistoryItem } from '../components/PlaybackHistory'
+import { SelectPicker } from '../components/SelectPicker'
 
+interface Viewer { id: string; name: string }
 interface PlayItem extends HistoryItem {
-  users: number
+  userId: string
   user: string | null
   playing: boolean
 }
 
 interface PlaysData {
   items: PlayItem[]
+  viewers: Viewer[]
   stats: { plays: number; people: number; hours: number }
 }
 
-const TABS = ['all', 'playing', 'watching', 'done'] as const
-
 export default function Plays() {
-  const [data, setData] = useState<PlaysData | null>(null)
+  const [result, setResult] = useState<{ userId: string; data: PlaysData } | null>(null)
+  const [viewers, setViewers] = useState<Viewer[]>([])
+  const [userId, setUserId] = useState('')
   const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<typeof TABS[number]>('all')
   const [refreshing, setRefreshing] = useState(true)
+  const [revision, setRevision] = useState(0)
+  const data = result?.userId === userId ? result.data : null
 
-  async function load() {
+  function reload() { setRefreshing(true); setRevision((n) => n + 1) }
+  const actions = useHistoryActions('/api/admin/plays/action', reload)
+  const view = useHistoryFilters(data?.items)
+  const busy = refreshing || actions.pending !== null
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
     setRefreshing(true)
     setError('')
-    try {
-      setData(await api<PlaysData>('/api/admin/plays?limit=500'))
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
-    } finally {
-      setRefreshing(false)
-    }
+    const query = new URLSearchParams({ limit: '500' })
+    if (userId) query.set('user', userId)
+    api<PlaysData>('/api/admin/plays?' + query, { signal })
+      .then((data) => {
+        if (signal.aborted) return
+        setResult({ userId, data })
+        setViewers((previous) => {
+          const selected = previous.find((viewer) => viewer.id === userId)
+          return selected && !data.viewers.some((viewer) => viewer.id === userId) ? [...data.viewers, selected] : data.viewers
+        })
+      })
+      .catch((e) => { if (!signal.aborted) setError(e instanceof ApiError ? e.message : '加载失败，请刷新重试。') })
+      .finally(() => { if (!signal.aborted) setRefreshing(false) })
+    return () => controller.abort()
+  }, [revision, userId])
+
+  function selectUser(id: string) {
+    if (id === userId || actions.pending !== null) return
+    actions.clearFeedback()
+    setError('')
+    setResult(null)
+    setRefreshing(true)
+    setUserId(id)
   }
 
-  useEffect(() => { void load() }, [])
-
-  const items = data?.items || []
-  const counts = useMemo(
-    () => ({
-      all: items.length,
-      playing: items.filter((r) => r.playing).length,
-      watching: items.filter((r) => !r.playing && r.status !== 'done').length,
-      done: items.filter((r) => !r.playing && r.status === 'done').length,
-    }),
-    [items],
-  )
-
-  const rows = items.filter((r) => {
-    if (tab === 'playing' && !r.playing) return false
-    if (tab === 'watching' && (r.playing || r.status === 'done')) return false
-    if (tab === 'done' && (r.playing || r.status !== 'done')) return false
-    if (!query) return true
-    const q = query.toLowerCase()
-    return (
-      (r.user || '').toLowerCase().includes(q) ||
-      r.title.toLowerCase().includes(q) ||
-      (r.name || '').toLowerCase().includes(q)
-    )
-  })
+  const summary = data ? [
+    { label: '近 7 天播放', value: `${data.stats.plays} 次` },
+    { label: '观看人数', value: `${data.stats.people} 人` },
+    { label: '累计时长', value: `${data.stats.hours} 小时` },
+    { label: '正在播放', value: `${data.items.filter((row) => row.playing).length} 路` },
+  ] : undefined
 
   return (
-    <div className="page plaza-page">
-      <div className="page-head"><h1>播放记录</h1></div>
-      <div className="stat-band cols-4">
-        <div className="stat stat-ico">
-          <div className="stat-ico-tile"><Icon name="plays" /></div>
-          <div>
-            <div className="stat-k">近 7 天播放</div>
-            <div className="stat-v num">{data ? data.stats.plays : '—'}<span className="stat-u">次</span></div>
-          </div>
-        </div>
-        <div className="stat stat-ico">
-          <div className="stat-ico-tile"><Icon name="users" /></div>
-          <div>
-            <div className="stat-k">观看人数</div>
-            <div className="stat-v num">{data ? data.stats.people : '—'}<span className="stat-u">人</span></div>
-          </div>
-        </div>
-        <div className="stat stat-ico">
-          <div className="stat-ico-tile"><Icon name="clock" /></div>
-          <div>
-            <div className="stat-k">累计时长</div>
-            <div className="stat-v num">{data ? data.stats.hours : '—'}<span className="stat-u">小时</span></div>
-          </div>
-        </div>
-        <div className="stat stat-ico">
-          <div className="stat-ico-tile"><Icon name="tv" /></div>
-          <div>
-            <div className="stat-k">正在播放</div>
-            <div className="stat-v num">{counts.playing}<span className="stat-u">路</span></div>
-          </div>
-        </div>
-      </div>
-
-      <HistoryToolbar tabs={TABS} tab={tab} counts={counts} onTab={setTab} query={query} onQuery={setQuery}
-        placeholder="搜索成员或片名" refreshing={refreshing} onRefresh={() => void load()} />
-
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
-
-      {!data ? (
-        refreshing && <div className="empty" role="status">正在读取记录…</div>
-      ) : rows.length === 0 ? (
-        <EmptyState
-          icon="plays"
-          title={query || tab !== 'all' ? '没有符合条件的记录' : '还没有播放记录'}
-          hint={query || tab !== 'all' ? '换个关键词，或切回全部记录。' : '有人在 Emby 里开始播放后，这里就会亮起来。'}
-        >
-          {(query || tab !== 'all') && (
-            <button className="btn btn-ghost btn-sm" onClick={() => { setQuery(''); setTab('all') }}>清除筛选</button>
-          )}
-        </EmptyState>
-      ) : (
-        <div className="history-cards">
-          {rows.map((r) => <HistoryCard key={r.key} item={r} playing={r.playing} viewer={r.user || '—'} viewerCount={r.users} />)}
-        </div>
-      )}
-    </div>
+    <HistoryView title="观影记录" count={view.rows.length} total={data?.items.length ?? null} summary={summary}
+      filters={view.filters} query={view.query} onQuery={view.setQuery} placeholder="搜索片名 / 集名 / TMDB..."
+      filtered={view.filtered || Boolean(userId)} onReset={() => { view.reset(); selectUser('') }}
+      refreshing={refreshing} refreshDisabled={actions.pending !== null} onRefresh={() => { actions.clearFeedback(); reload() }}
+      error={actions.error || error} notice={actions.notice} emptyHint="成员在 Emby 播放后，记录会显示在这里。" tools={
+        <SelectPicker className="record-person" label="选择用户" value={userId} onChange={selectUser} align="end"
+          disabled={actions.pending !== null} leading={<Icon name="user" size={14} />}
+          options={[{ value: '', label: '全部用户' }, ...viewers.map((viewer) => ({ value: viewer.id, label: viewer.name }))]} />
+      }>
+      {view.rows.map((item) => <HistoryCard key={item.key} item={item} viewer={userId ? undefined : item.user || '未知用户'} action={
+        <HistoryActions item={item} busy={busy} pending={actions.pending === item.recordId} onAction={actions.run} />
+      } />)}
+    </HistoryView>
   )
 }
