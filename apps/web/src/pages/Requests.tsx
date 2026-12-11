@@ -7,6 +7,7 @@ import {
   AddDialog,
   AddRequestButton,
   KindSort,
+  MobileKindSort,
   RequestCard,
   RequestDialog,
   RequestPager,
@@ -95,22 +96,33 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
     : q.trim() ? '换个片名试试，或点「添加求片」用当前片名去 TMDB 搜。'
     : filteredActive ? '试试其他筛选，或清除当前条件。' : '点右上角「添加求片」，从 TMDB 选择你想看的电影或剧集。'
 
+  const statusFilter = { value: statusQ, onChange: setStatusQ, counts, total: rows?.length ?? 0 }
+  const kindSort = { kind: kindQ, onKind: setKindQ, sort, onSort: setSort }
+  const searchLabel = admin ? '搜索求片' : '搜索已有求片'
+
   return (
     <div className="plaza-page finder-board">
       <header className="plaza-head">
         <div className="plaza-heading">
           <h1 className="plaza-title">{admin ? '求片管理' : '求片广场'}</h1>
         </div>
-        <div className="plaza-tools">
-          <SearchField value={q} onChange={setQ} placeholder="搜片名、成员或 TMDB"
-            label={admin ? '搜索求片' : '搜索已有求片'} />
+        <div className="plaza-tools request-desktop-tools">
+          <SearchField value={q} onChange={setQ} placeholder="搜片名、成员或 TMDB" label={searchLabel} />
           {!admin && <AddRequestButton onClick={() => setAddOpen(true)} />}
         </div>
       </header>
-      <section className="plaza-filters" aria-label="求片筛选与排序">
-        <StatusFilter value={statusQ} onChange={setStatusQ} counts={counts} total={rows?.length ?? 0} />
+      <section className="plaza-filters request-desktop-filters" aria-label="求片筛选与排序">
+        <StatusFilter {...statusFilter} />
         {!admin && <span className="board-aside"><Icon name="ticket" size={15} />自己求的片，一定要看完哦。</span>}
-        <KindSort kind={kindQ} onKind={setKindQ} sort={sort} onSort={setSort} />
+        <KindSort {...kindSort} />
+      </section>
+      <section className="plaza-filters request-mobile-controls" aria-label="求片筛选与排序">
+        <StatusFilter {...statusFilter} compact />
+        <div className="plaza-tools">
+          <SearchField value={q} onChange={setQ} placeholder="按影视标题搜索求片…" label={searchLabel} />
+          <AddRequestButton compact shortcut={!admin} onClick={() => setAddOpen(true)} />
+        </div>
+        <MobileKindSort {...kindSort} />
       </section>
 
       {!admin && !configured && <div className="alert alert-error">服务端没有配置 TMDB 凭据，搜片和添加求片暂时不可用。</div>}
@@ -137,7 +149,7 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
 
       <RequestPager page={current} pages={pages} onPage={setPage} />
       {detail && <RequestDialog row={detail} admin={admin} onClose={() => setDetail(null)} onChanged={onChanged} />}
-      {!admin && addOpen && <AddDialog initialQuery={q} onClose={() => setAddOpen(false)} onAdded={onChanged} />}
+      {addOpen && <AddDialog initialQuery={q} onClose={() => setAddOpen(false)} onAdded={onChanged} />}
     </div>
   )
 }

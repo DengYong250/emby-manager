@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { api } from './api'
+import { AccessSkeleton } from './components/AccessFrame'
 import Join from './pages/Join'
 import AdminLayout from './pages/AdminLayout'
 import Dashboard from './pages/Dashboard'
@@ -81,9 +82,5 @@ function RootRedirect() {
       alive = false
     }
   }, [nav])
-  return (
-    <div className="route-loading" role="status" aria-live="polite">
-      正在进入…
-    </div>
-  )
+  return <AccessSkeleton label="正在进入面板" />
 }

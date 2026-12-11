@@ -84,8 +84,20 @@ export class PageDataCache {
     }
   }
 
+  // Merge a successful save into the cached view without letting an older read undo it.
+  patch<T extends object>(path: string, patch: Partial<T>) {
+    const entry = this.entries.get(path)
+    const data = entry?.snapshot.data as T | undefined
+    if (!entry || data === undefined) return
+    entry.request?.abort()
+    entry.request = undefined
+    entry.snapshot = { data: { ...data, ...patch }, fetching: false, error: '' }
+    this.notify(path)
+  }
+
   // Drop inactive variants (e.g. history filters). Refresh visible data in place.
-  invalidate(endpoint: string) {
+  async invalidate(endpoint: string) {
+    const reloads: Promise<void>[] = []
     for (const [path, entry] of [...this.entries]) {
       if (path.split('?')[0] !== endpoint) continue
       if (!this.listeners.has(path)) {
@@ -94,8 +106,9 @@ export class PageDataCache {
       }
       entry.request?.abort()
       entry.request = undefined
-      void this.load(path)
+      reloads.push(this.load(path))
     }
+    await Promise.all(reloads)
   }
 
   open() { this.closed = false }

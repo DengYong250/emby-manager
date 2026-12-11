@@ -52,11 +52,9 @@ test('invalidating a list drops inactive filter variants and supersedes an activ
   calls[0].reply({ items: [1, 2] })
   calls[1].reply({ items: [2] })
   await Promise.all(initial)
-  const refreshed = new Promise((resolve) => cache.subscribe(viewer, () => {
-    if (!cache.read(viewer).fetching && cache.read(viewer).data?.items.length === 0) resolve()
-  }))
+  const unsubscribe = cache.subscribe(viewer, () => {})
   const old = cache.load(viewer)
-  cache.invalidate(plays)
+  const refreshed = cache.invalidate(plays)
   assert.equal(calls[2].signal.aborted, true)
   assert.equal(calls[3].path, viewer)
   assert.equal(cache.read(all).data, undefined)
@@ -66,6 +64,28 @@ test('invalidating a list drops inactive filter variants and supersedes an activ
   calls[2].reply({ items: [2] })
   await old
   assert.deepEqual(cache.read(viewer).data, { items: [] })
+  unsubscribe()
+})
+
+test('a saved settings patch retains the rest of the view and supersedes an older read', async (t) => {
+  const calls = mockRequests(t)
+  const cache = new PageDataCache(() => assert.fail('unexpected 401'))
+  const path = '/api/admin/settings'
+  const initial = cache.load(path)
+  calls[0].reply({ libraryPosterSource: 'emby', apiKeySet: true })
+  await initial
+
+  const stale = cache.load(path)
+  cache.patch(path, { libraryPosterSource: 'tmdb' })
+  assert.equal(calls[1].signal.aborted, true)
+  calls[1].reply({ libraryPosterSource: 'emby', apiKeySet: true })
+  await stale
+  assert.deepEqual(cache.read(path), {
+    data: { libraryPosterSource: 'tmdb', apiKeySet: true }, fetching: false, error: '',
+  })
+
+  await cache.load(path, 30_000)
+  assert.equal(calls.length, 2)
 })
 
 test('ending the session clears all data and cancels outstanding reads', async (t) => {

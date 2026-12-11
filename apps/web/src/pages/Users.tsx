@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, ApiError, type ProfileAvatar } from '../api'
 import { Avatar } from '../components/Avatar'
 import { EmptyState } from '../components/EmptyState'
 import { Icon } from '../components/Icon'
 import { SearchField } from '../components/plaza'
 import { SegmentIcon } from '../components/SegmentIcon'
+import { usePageData, usePageDataCache } from '../pageData'
+
+const ENDPOINT = '/api/admin/users'
 
 export interface Member {
   id: string
@@ -32,8 +35,34 @@ function fmt(iso: string | null): string {
   return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
 }
 
+function MemberSkeleton() {
+  return <>
+    <span className="sr-only" role="status">正在加载成员</span>
+    <div className="member-grid member-placeholder" aria-hidden="true">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div className="member-card" key={index}>
+          <div className="member-top">
+            <span className="skeleton sk-member-avatar" />
+            <div className="member-id">
+              <span className="skeleton skeleton-line sk-member-name" />
+              <span className="skeleton skeleton-line sk-member-info" />
+            </div>
+          </div>
+          <span className="member-tag skeleton skeleton-line sk-member-tag" />
+          <div className="member-now"><span className="skeleton skeleton-line sk-member-info" /></div>
+          <div className="member-actions">
+            <span className="skeleton sk-small-control" /><span className="skeleton sk-small-control" />
+            <span className="skeleton sk-small-control" /><span className="skeleton sk-small-control" />
+          </div>
+        </div>
+      ))}
+    </div>
+  </>
+}
+
 export default function Users() {
-  const [rows, setRows] = useState<Member[] | null>(null)
+  const cache = usePageDataCache()
+  const { data: rows, error: loadError, loading, fetching, refresh } = usePageData<Member[]>(ENDPOINT)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState('')
@@ -41,16 +70,12 @@ export default function Users() {
   const [tab, setTab] = useState<'all' | 'admin' | 'active'>('all')
   const [modal, setModal] = useState<{ kind: 'password' | 'expires'; user: Member } | null>(null)
 
-  async function load() {
-    try {
-      setRows(await api<Member[]>('/api/admin/users'))
-      setError('')
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
-    }
+  function modalDone(text: string) {
+    setModal(null)
+    setMsg(text)
+    setError('')
+    void cache.invalidate(ENDPOINT)
   }
-
-  useEffect(() => { load() }, [])
 
   async function act(kind: string, user: Member, run: () => Promise<unknown>) {
     setBusy(user.id + kind)
@@ -58,7 +83,7 @@ export default function Users() {
     setMsg('')
     try {
       await run()
-      await load()
+      await cache.invalidate(ENDPOINT)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '操作失败')
     } finally {
@@ -109,22 +134,22 @@ export default function Users() {
               onClick={() => setTab(key)}
             >
               <SegmentIcon name={icon} tone={tone} />{label}
-              <span className="tab-count num">{n}</span>
+              {loading ? <span className="skeleton skeleton-line sk-member-count" aria-hidden="true" /> :
+                rows && <span className="tab-count num">{n}</span>}
             </button>
           ))}
         </div>
         <div className="plaza-filters-search">
           <SearchField value={query} onChange={setQuery} placeholder="搜索用户名或备注" label="搜索成员" />
-          <button className="btn btn-ghost btn-sm" onClick={load}>刷新</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={loading || fetching}
+            onClick={() => { setError(''); refresh() }}>刷新</button>
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {msg && <div className="alert alert-ok">{msg}</div>}
+      {(error || loadError) && <div className="alert alert-error" role="alert">{error || loadError}</div>}
+      {msg && <div className="alert alert-ok" role="status">{msg}</div>}
 
-      {rows === null ? (
-        <div className="empty">正在读取成员…</div>
-      ) : visible.length === 0 ? (
+      {loading ? <MemberSkeleton /> : !rows ? null : visible.length === 0 ? (
         <EmptyState
           icon="users"
           title={rows.length === 0 ? '还没有成员' : '没有匹配的成员'}
@@ -135,7 +160,7 @@ export default function Users() {
           )}
         </EmptyState>
       ) : (
-        <div className="member-grid">
+        <div className="member-grid" aria-busy={fetching}>
           {visible.map((u) => {
             const note = u.inviteNote ? `(${u.inviteNote})` : ''
             const st = u.disabled
@@ -189,14 +214,14 @@ export default function Users() {
         <PasswordModal
           user={modal.user}
           onClose={() => setModal(null)}
-          onDone={(text) => { setModal(null); setMsg(text); load() }}
+          onDone={modalDone}
         />
       )}
       {modal && modal.kind === 'expires' && (
         <ExpiresModal
           user={modal.user}
           onClose={() => setModal(null)}
-          onDone={(text) => { setModal(null); setMsg(text); load() }}
+          onDone={modalDone}
         />
       )}
     </div>

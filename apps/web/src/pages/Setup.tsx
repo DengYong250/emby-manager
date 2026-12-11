@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../api'
+import { AccessSkeleton } from '../components/AccessFrame'
 
 type SetupStatus = { needsSetup: false } | {
   needsSetup: true
@@ -95,13 +96,7 @@ export default function Setup() {
     }
   }
 
-  if (checking) {
-    return (
-      <div className="route-loading" role="status" aria-live="polite">
-        正在检查面板状态…
-      </div>
-    )
-  }
+  if (checking) return <AccessSkeleton label="正在检查面板状态" />
 
   return (
     <div className="split">

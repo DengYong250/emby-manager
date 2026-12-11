@@ -403,6 +403,10 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
   height: var(--skeleton-height, 12px);
   border-radius: var(--r-pill);
 }
+.sk-form-label { --skeleton-width: 5rem; margin-block: 3px; }
+.sk-form-control, .sk-small-control { display: block; border-radius: var(--r-sm); }
+.sk-form-control { height: var(--control-h); }
+.sk-small-control { width: 3.25rem; height: var(--control-sm); flex: none; }
 @media (prefers-reduced-motion: reduce) { .skeleton::after { display: none; } }
 
 /* ---------- 成员求片列表 ---------- */
@@ -509,6 +513,12 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .settings-summary dl > div { min-width: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--paper); }
 .settings-summary dt { font-size: 12px; color: var(--muted); }
 .settings-summary dd { margin: 3px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.settings-page > .alert + .settings-grid { margin-top: var(--space-3); }
+.settings-placeholder .settings-source-options { gap: var(--space-2); }
+.settings-placeholder .settings-source-options .sk-form-control { height: calc(var(--control-h) + 8px); }
+.settings-placeholder .settings-actions .sk-form-control { width: 5.5rem; }
+.sk-settings-badge { --skeleton-width: 4.25rem; --skeleton-height: 22px; }
+.sk-settings-hint { --skeleton-width: 74%; --skeleton-height: 10px; margin-block: 3px; }
 @container (min-width: 760px) {
   .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-summary dl { grid-template-columns: 1.3fr 1fr 1fr; }
@@ -547,6 +557,8 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .access-form .field { margin: 0; }
 .access-form input { width: 100%; min-width: 0; }
 .access-form > .btn { margin-top: var(--space-1); }
+.sk-access-title { --skeleton-width: 6.25rem; --skeleton-height: 24px; }
+.access-placeholder .access-form > .sk-form-control { margin-top: var(--space-1); }
 .code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 .code-state { font-size: var(--type-meta); overflow-wrap: anywhere; }
 .code-state:empty { position: absolute; }
@@ -592,7 +604,6 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 
 .notfound { min-height: 70vh; display: grid; place-content: center; text-align: center; gap: 8px; }
 .notfound .big { font-size: 40px; }
-.route-loading { min-height: 60vh; display: grid; place-content: center; color: var(--muted); font-size: 13px; letter-spacing: .04em; }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1280px) {
@@ -787,6 +798,9 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .add-title { overflow: hidden; font-size: 13px; font-weight: 600; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
 .add-meta { overflow: hidden; font-size: 11px; color: var(--muted-2); text-overflow: ellipsis; white-space: nowrap; }
 .add-row .btn { flex: none; }
+.add-placeholder { pointer-events: none; }
+.sk-add-title { --skeleton-width: 72%; }
+.sk-add-meta { --skeleton-width: 39%; --skeleton-height: 9px; margin-top: var(--space-2); }
 
 @media (max-width: 1320px) {
   .plaza-filters .board-aside { display: none; }
@@ -848,6 +862,11 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .member-now svg { flex: none; }
 .member-now span { min-width: 0; overflow-wrap: anywhere; }
 .member-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
+.sk-member-avatar { width: 38px; height: 38px; border-radius: var(--r-pill); flex: none; }
+.sk-member-name { --skeleton-width: 55%; --skeleton-height: 14px; }
+.sk-member-info { --skeleton-width: 72%; --skeleton-height: 9px; }
+.sk-member-tag { --skeleton-width: 3.4rem; --skeleton-height: 21px; }
+.sk-member-count, .sk-invite-count { --skeleton-width: 1.7rem; --skeleton-height: 12px; flex: none; }
 @container (max-width: 760px) {
   .member-card { grid-template-columns: 4.5rem minmax(0, 1fr); grid-template-areas: "top top" "tag now" "act act"; gap: var(--space-2) var(--space-3); }
   .member-actions { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; padding-top: var(--space-2); border-top: 1px solid var(--line); }
@@ -859,3 +878,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .invite-exp { color: var(--muted-2); }
 .invite-copy-code { min-width: calc(5em + 2 * var(--space-3) + 2px); }
 .invite-copy-link { min-width: calc(4em + 2 * var(--space-3) + 2px); }
+.sk-invite-code { --skeleton-width: 6rem; --skeleton-height: 14px; }
+.sk-invite-tag { --skeleton-width: 3.25rem; --skeleton-height: 10px; margin-top: var(--space-1); }
+.sk-invite-usage { --skeleton-width: 4.5rem; }
+.invite-placeholder td::before { visibility: hidden; }

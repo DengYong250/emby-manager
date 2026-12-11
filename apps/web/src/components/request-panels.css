@@ -137,6 +137,9 @@
 .event-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 8px; }
 .event-row strong { color: var(--ink-2); font-size: 12.5px; font-weight: 650; overflow-wrap: anywhere; }
 .event-row time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-placeholder .event-row { align-items: center; padding: 0; }
+.sk-event-title { --skeleton-width: 36%; }
+.sk-event-date { --skeleton-width: 20%; --skeleton-height: 10px; }
 .plaza-editor-row { display: grid; grid-template-columns: minmax(120px, 145px) minmax(0, 1fr); gap: 10px; margin-top: 9px; }
 .plaza-editor .field { gap: 4px; margin: 0; }
 .plaza-editor .field > span { color: var(--muted); font-size: 12px; }

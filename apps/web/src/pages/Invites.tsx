@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
-import { api, ApiError, Invite } from '../api'
+import { api, ApiError, type Invite } from '../api'
 import { copyText } from '../clipboard'
 import { EmptyState } from '../components/EmptyState'
+import { usePageData, usePageDataCache } from '../pageData'
+
+const ENDPOINT = '/api/admin/invites'
 
 const STATE_LABEL: Record<string, [string, string]> = {
   available: ['可用', 'tag-ok'],
@@ -12,8 +15,27 @@ const STATE_LABEL: Record<string, [string, string]> = {
 
 type CopyTarget = 'code' | 'link'
 
+function InviteSkeletonRows() {
+  return Array.from({ length: 3 }, (_, index) => (
+    <tr key={index}>
+      <td className="cell-main" data-label="邀请码">
+        <span className="skeleton skeleton-line sk-invite-code" />
+        <span className="skeleton skeleton-line sk-invite-tag" />
+      </td>
+      <td data-label="使用情况"><span className="skeleton skeleton-line sk-invite-usage" /></td>
+      <td className="table-action-tail" data-label="操作">
+        <div className="row-actions">
+          <span className="skeleton sk-small-control" /><span className="skeleton sk-small-control" />
+          <span className="skeleton sk-small-control" />
+        </div>
+      </td>
+    </tr>
+  ))
+}
+
 export default function Invites() {
-  const [rows, setRows] = useState<Invite[]>([])
+  const cache = usePageDataCache()
+  const { data: rows, error: loadError, loading, fetching, refresh } = usePageData<Invite[]>(ENDPOINT)
   const [note, setNote] = useState('')
   const [maxUses, setMaxUses] = useState(1)
   const [days, setDays] = useState(7)
@@ -21,16 +43,6 @@ export default function Invites() {
   const [busy, setBusy] = useState(false)
   const [copyResult, setCopyResult] = useState<{ id: number; target: CopyTarget; ok: boolean } | null>(null)
   const [deleting, setDeleting] = useState<number | null>(null)
-
-  async function load() {
-    try {
-      setRows(await api<Invite[]>('/api/admin/invites'))
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
-    }
-  }
-
-  useEffect(() => { load() }, [])
 
   useEffect(() => {
     if (!copyResult) return
@@ -43,12 +55,12 @@ export default function Invites() {
     setError('')
     setBusy(true)
     try {
-      await api('/api/admin/invites', {
+      await api(ENDPOINT, {
         method: 'POST',
         body: JSON.stringify({ maxUses: Number(maxUses), expiresInDays: Number(days), note: note.trim() || undefined }),
       })
       setNote('')
-      await load()
+      await cache.invalidate(ENDPOINT)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '创建失败')
     } finally {
@@ -57,8 +69,13 @@ export default function Invites() {
   }
 
   async function revoke(id: number) {
-    await api('/api/admin/invites/' + id + '/revoke', { method: 'POST' }).catch(() => null)
-    await load()
+    setError('')
+    try {
+      await api(ENDPOINT + '/' + id + '/revoke', { method: 'POST' })
+      await cache.invalidate(ENDPOINT)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '作废失败')
+    }
   }
 
   async function remove(r: Invite) {
@@ -66,8 +83,8 @@ export default function Invites() {
     setError('')
     setDeleting(r.id)
     try {
-      await api('/api/admin/invites/' + r.id, { method: 'DELETE' })
-      await load()
+      await api(ENDPOINT + '/' + r.id, { method: 'DELETE' })
+      await cache.invalidate(ENDPOINT)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '删除失败')
     } finally {
@@ -102,19 +119,26 @@ export default function Invites() {
           </label>
           <button className="btn btn-primary" disabled={busy}>{busy ? '生成中…' : '生成'}</button>
         </form>
-        {error && <div className="alert alert-error">{error}</div>}
+        {error && <div className="alert alert-error" role="alert">{error}</div>}
       </div>
 
       <div className="invite-list">
         <div className="section-head">
           <h2>全部邀请码</h2>
-          <span className="sub num">{rows.length} 条</span>
+          {loading ? <span className="skeleton skeleton-line sk-invite-count" aria-hidden="true" /> :
+            rows && <span className="sub num">{rows.length} 条</span>}
         </div>
-        <div className="table-wrap">
-          {rows.length === 0 ? (
+        {loading && <span className="sr-only" role="status">正在加载邀请码</span>}
+        {loadError && (
+          <div className="alert alert-error" role="alert">
+            {loadError} <button type="button" className="btn btn-ghost btn-sm" onClick={refresh}>重试</button>
+          </div>
+        )}
+        {(loading || rows) && <div className={`table-wrap${loading ? ' invite-placeholder' : ''}`}>
+          {rows?.length === 0 ? (
             <EmptyState icon="ticket" title="暂无邀请码" hint="用上面的表单生成一条，发给要注册的人。" />
           ) : (
-            <table>
+            <table aria-hidden={loading || undefined} aria-busy={fetching}>
               <thead>
                 <tr>
                   <th>邀请码</th>
@@ -123,7 +147,7 @@ export default function Invites() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => {
+                {loading ? <InviteSkeletonRows /> : rows?.map((r) => {
                   const [label, cls] = STATE_LABEL[r.state] || ['未知', 'tag-dead']
                   const copyLabel = (target: CopyTarget, fallback: string) =>
                     copyResult?.id === r.id && copyResult.target === target
@@ -171,7 +195,7 @@ export default function Invites() {
               </tbody>
             </table>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   )

@@ -7,7 +7,7 @@ import { SelectPicker } from './SelectPicker'
 import './request-panels.css'
 
 export type StatusKey = '' | 'pending' | 'done' | 'dropped'
-export type SortKey = 'newest' | 'updated' | 'oldest'
+export type SortKey = 'newest' | 'updated' | 'oldest' | 'updated-oldest'
 
 export const STATUS_LABEL: Record<string, string> = {
   pending: '待处理',
@@ -78,11 +78,10 @@ export function tmdbUrl(key: string | null): string | null {
 }
 
 export function sortRows(list: RequestRow[], sort: SortKey): RequestRow[] {
-  return [...list].sort((a, b) => {
-    if (sort === 'oldest') return timeValue(a.createdAt) - timeValue(b.createdAt)
-    if (sort === 'updated') return timeValue(b.updatedAt || b.createdAt) - timeValue(a.updatedAt || a.createdAt)
-    return timeValue(b.createdAt) - timeValue(a.createdAt)
-  })
+  const field = sort === 'updated' || sort === 'updated-oldest' ? 'updatedAt' : 'createdAt'
+  const direction = sort === 'oldest' || sort === 'updated-oldest' ? 1 : -1
+  const time = (row: RequestRow) => timeValue(row[field] || row.createdAt)
+  return [...list].sort((a, b) => direction * (time(a) - time(b)))
 }
 
 export function filterRows(rows: RequestRow[], status: StatusKey, kind: '' | 'movie' | 'series', q: string): RequestRow[] {
@@ -127,68 +126,99 @@ export function StatusFilter({
   onChange,
   counts,
   total,
+  compact = false,
 }: {
   value: StatusKey
   onChange: (v: StatusKey) => void
   counts: Record<string, number>
   total: number
+  compact?: boolean
 }) {
   const num = (k: StatusKey) => (k ? counts[k] || 0 : total)
   return (
-    <>
-      <div className="segments status-tabs" role="group" aria-label="按求片状态筛选">
-        {TABS.map((t) => (
-          <button
-            key={t.key || 'all'}
-            type="button"
-            className={'segment-option status-tab' + (value === t.key ? ' active' : '')}
-            data-status={t.key || 'all'}
-            aria-pressed={value === t.key}
-            onClick={() => onChange(t.key)}
-          >
-            <SegmentIcon name={t.icon} tone={t.tone} />
-            {t.label}
-            <span className="tab-count num">{num(t.key)}</span>
-          </button>
-        ))}
-      </div>
-      <SelectPicker className="select-fallback plaza-status-select" label="按求片状态筛选" value={value} onChange={onChange}
-        options={TABS.map((tab) => ({ value: tab.key, label: tab.label, menuLabel: `${tab.label}（${num(tab.key)}）` }))} />
-    </>
+    <div className="segments status-tabs" role="group" aria-label="按求片状态筛选">
+      {TABS.map((t) => (
+        <button
+          key={t.key || 'all'}
+          type="button"
+          className={'segment-option status-tab' + (value === t.key ? ' active' : '')}
+          data-status={t.key || 'all'}
+          aria-pressed={value === t.key}
+          onClick={() => onChange(t.key)}
+        >
+          <SegmentIcon name={t.icon} tone={t.tone} />
+          {compact && !t.key ? '全部' : t.label}
+          {!compact && <span className="tab-count num">{num(t.key)}</span>}
+        </button>
+      ))}
+    </div>
   )
 }
 
-export function KindSort({
-  kind,
-  onKind,
-  sort,
-  onSort,
-}: {
+type KindFilterProps = {
   kind: '' | 'movie' | 'series'
   onKind: (v: '' | 'movie' | 'series') => void
+}
+
+type KindSortProps = KindFilterProps & {
   sort: SortKey
   onSort: (v: SortKey) => void
-}) {
+}
+
+function KindFilter({ kind, onKind }: KindFilterProps) {
+  return (
+    <div className="segments kind-group" role="group" aria-label="按影视类型筛选">
+      {KINDS.map((k) => (
+        <button
+          key={k.key || 'all'}
+          type="button"
+          className="segment-option"
+          aria-pressed={kind === k.key}
+          onClick={() => onKind(k.key)}
+        >
+          <SegmentIcon name={k.icon} tone={k.tone} />
+          {k.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function KindSort({ kind, onKind, sort, onSort }: KindSortProps) {
+  const options = SORTS.map((option) => ({ value: option.key, label: option.label }))
+  // Keep the existing desktop choices, while representing a selection made on mobile after resizing.
+  if (sort === 'updated-oldest') options.push({ value: sort, label: '最早更新' })
   return (
     <div className="filter-controls">
-      <div className="segments kind-group" role="group" aria-label="按影视类型筛选">
-        {KINDS.map((k) => (
-          <button
-            key={k.key || 'all'}
-            type="button"
-            className="segment-option"
-            aria-pressed={kind === k.key}
-            onClick={() => onKind(k.key)}
-          >
-            <SegmentIcon name={k.icon} tone={k.tone} />
-            {k.label}
-          </button>
-        ))}
-      </div>
-      <SelectPicker className="select-fallback kind-select" label="影视类型" value={kind} onChange={onKind}
-        options={KINDS.map((option) => ({ value: option.key, label: option.key ? option.label : '全部类型' }))} />
+      <KindFilter kind={kind} onKind={onKind} />
       <SelectPicker className="sort-box" label="求片排序" value={sort} onChange={onSort} align="end"
-        leading={<Icon name="sort" size={15} />} options={SORTS.map((option) => ({ value: option.key, label: option.label }))} />
+        leading={<Icon name="sort" size={15} />} options={options} />
+    </div>
+  )
+}
+
+const ORDER_FIELDS = [
+  { value: 'created', label: '提交日期' },
+  { value: 'updated', label: '更新日期' },
+] as const
+
+export function MobileKindSort({ kind, onKind, sort, onSort }: KindSortProps) {
+  type Field = typeof ORDER_FIELDS[number]['value']
+  const ascending = sort === 'oldest' || sort === 'updated-oldest'
+  const field: Field = sort === 'updated' || sort === 'updated-oldest' ? 'updated' : 'created'
+  const changeOrder = (next: Field, asc: boolean) => onSort(next === 'updated'
+    ? (asc ? 'updated-oldest' : 'updated')
+    : (asc ? 'oldest' : 'newest'))
+  return (
+    <div className="request-mobile-order">
+      <KindFilter kind={kind} onKind={onKind} />
+      <SelectPicker label="求片排序字段" value={field} options={ORDER_FIELDS}
+        onChange={(next) => changeOrder(next, ascending)} />
+      <button type="button" className="btn btn-ghost request-sort-direction"
+        aria-label={ascending ? '当前升序，切换为降序' : '当前降序，切换为升序'}
+        onClick={() => changeOrder(field, !ascending)}>
+        <Icon name="sort" size={14} />{ascending ? '升序' : '降序'}
+      </button>
     </div>
   )
 }
@@ -246,18 +276,22 @@ export function SearchField({
   )
 }
 
-export function AddRequestButton({ onClick }: { onClick: () => void }) {
+export function AddRequestButton({ onClick, compact = false, shortcut = true }: {
+  onClick: () => void
+  compact?: boolean
+  shortcut?: boolean
+}) {
   return (
     <button
       type="button"
       className="btn add-request"
       onClick={onClick}
       aria-haspopup="dialog"
-      aria-keyshortcuts="Control+K Meta+K"
-      title="在 TMDB 搜片并添加求片（Ctrl + K）"
+      aria-keyshortcuts={shortcut ? 'Control+K Meta+K' : undefined}
+      title={shortcut ? '在 TMDB 搜片并添加求片（Ctrl + K）' : '在 TMDB 搜片并添加求片'}
     >
       <Icon name="plus" size={17} />
-      添加求片
+      {compact ? '求片' : '添加求片'}
     </button>
   )
 }
@@ -331,6 +365,8 @@ export function RequestCard({
 }) {
   const pending = row.status === 'pending'
   const at = row.updatedAt || row.createdAt
+  const updated = cardTime(at)
+  const submitted = cardTime(row.createdAt)
   const status = statusLabel(row.status)
   return (
     <article className="movie-card">
@@ -356,7 +392,8 @@ export function RequestCard({
             {admin && row.nudges > 0 && <span className="card-nudges"><Icon name="bell" size={13} />{row.nudges} 人催促</span>}
           </div>
           <div className="card-tools">
-            <time dateTime={at} title={(row.updatedAt ? '最近更新：' : '提交时间：') + when(at)}>{cardTime(at)}</time>
+            <time dateTime={at} data-duplicate={updated === submitted || undefined}
+              title={(row.updatedAt ? '最近更新：' : '提交时间：') + when(at)}>{updated}</time>
             <div className="card-actions" role="group" aria-label="求片操作">
               {!admin && onSupport && <button type="button" className={'btn support-btn' + (row.mineSupport ? ' sent' : '')}
                 disabled={!pending || row.mineSupport || busy} aria-busy={busy || undefined}
@@ -376,7 +413,7 @@ export function RequestCard({
         <div className="requester">
           <Avatar name={row.requester} avatar={row.requesterAvatar} fallback="匿名" />
           <span className="requester-name" title={row.requester || ''}>{row.requester || '匿名'}</span>
-          <time dateTime={row.createdAt} title={when(row.createdAt)}>{cardTime(row.createdAt)}</time>
+          <time dateTime={row.createdAt} title={when(row.createdAt)}>{submitted}</time>
         </div>
       </footer>
     </article>
@@ -447,9 +484,24 @@ function RequestHistory({ status, events, loading, failed, replyEventId }: {
         <h4><Icon name="navHistory" size={15} />处理记录</h4>
         {events.length > 0 && <span className="history-count num">{events.length} 条</span>}
       </header>
-      {events.length === 0 ? (
+      {loading && events.length === 0 ? (
+        <>
+          <span className="sr-only" role="status">正在加载处理记录</span>
+          <ol className="history-list history-placeholder" aria-hidden="true">
+            {[0, 1].map((index) => (
+              <li className="request-event" key={index}>
+                <span className="request-event-icon skeleton" />
+                <div className="request-event-copy event-row">
+                  <span className="skeleton skeleton-line sk-event-title" />
+                  <span className="skeleton skeleton-line sk-event-date" />
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : events.length === 0 ? (
         <p className="history-empty" role="status">
-          {loading ? '正在读取处理记录…' : failed ? '暂时无法读取处理记录。' : '还没有处理记录。'}
+          {failed ? '暂时无法读取处理记录。' : '还没有处理记录。'}
         </p>
       ) : (
         <ol className="history-list" role="list">
@@ -779,8 +831,18 @@ export function AddDialog({
         </div>
       )}
 
-      <div className="add-results">
-        {items === null ? (
+      {searching && <span className="sr-only" role="status">正在加载搜索结果</span>}
+      <div className="add-results" aria-busy={searching}>
+        {searching ? [0, 1, 2].map((index) => (
+          <div className="add-row add-placeholder" aria-hidden="true" key={index}>
+            <span className="skeleton add-poster" />
+            <div className="add-copy">
+              <span className="skeleton skeleton-line sk-add-title" />
+              <span className="skeleton skeleton-line sk-add-meta" />
+            </div>
+            <span className="skeleton sk-small-control" />
+          </div>
+        )) : items === null ? (
           <p className="dialog-hint">输入片名开始搜索。支持中文名、原名和 TMDB 编号。</p>
         ) : items.length === 0 ? (
           <p className="dialog-hint">没搜到，换个片名试试。</p>

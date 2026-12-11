@@ -1,10 +1,16 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, type DisplaySettings } from '../api'
 import { Icon } from '../components/Icon'
 import { SegmentIcon } from '../components/SegmentIcon'
-import { usePageDataCache } from '../pageData'
+import { usePageData, usePageDataCache } from '../pageData'
 
 const ENDPOINT = '/api/admin/settings'
+const CARDS = {
+  emby: { id: 'settings-emby', icon: 'stack', title: 'Emby 连接', description: '面板用这个地址读取媒体和管理用户。' },
+  display: { id: 'settings-display', icon: 'library', title: '成员与片库', description: '控制成员看到的地址和片库海报。' },
+  tmdb: { id: 'settings-tmdb', icon: 'film', title: 'TMDB 凭据', description: '求片搜索与 TMDB 海报共用。' },
+  account: { id: 'settings-account', icon: 'shield', title: '管理员账号', description: '修改账号名或登录密码。' },
+}
 
 interface EmbySettingsData {
   baseUrl: string
@@ -69,7 +75,8 @@ function SettingsCard({ id, icon, title, description, meta, children }: {
 }
 
 function EmbySettings({ data, update }: { data: EmbySettingsData; update: Update }) {
-  const [baseUrl, setBaseUrl] = useState(data.baseUrl)
+  const [draftUrl, setDraftUrl] = useState<string | null>(null)
+  const baseUrl = draftUrl ?? data.baseUrl
   const [apiKey, setApiKey] = useState('')
   const [busy, setBusy] = useState<'test' | 'save' | null>(null)
   const [feedback, setFeedback] = useState<Feedback>(null)
@@ -88,7 +95,7 @@ function EmbySettings({ data, update }: { data: EmbySettingsData; update: Update
           connected: boolean; detail: string; keyChanged: boolean
         }>(ENDPOINT, body)
         update(saved)
-        setBaseUrl(saved.baseUrl)
+        setDraftUrl(null)
         setApiKey('')
         setFeedback(connected
           ? { tone: 'ok', text: '已保存，连接正常：' + detail + (keyChanged ? ' · API Key 已更新' : '') }
@@ -102,12 +109,12 @@ function EmbySettings({ data, update }: { data: EmbySettingsData; update: Update
   }
 
   return (
-    <SettingsCard id="settings-emby" icon="stack" title="Emby 连接" description="面板用这个地址读取媒体和管理用户。"
+    <SettingsCard {...CARDS.emby}
       meta={<span className={`tag ${data.apiKeySet ? 'tag-ok' : 'tag-dead'}`}>{data.apiKeySet ? 'Key 已配置' : 'Key 未配置'}</span>}>
       <form className="settings-form" onSubmit={(event) => { event.preventDefault(); void send('save') }}>
         <label className="field">
           <span>Emby 连接地址</span>
-          <input type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://emby:8096"
+          <input type="url" value={baseUrl} onChange={(e) => setDraftUrl(e.target.value)} placeholder="http://emby:8096"
             autoComplete="off" spellCheck={false} required maxLength={300} disabled={busy !== null} />
         </label>
         <label className="field">
@@ -132,8 +139,10 @@ function EmbySettings({ data, update }: { data: EmbySettingsData; update: Update
 }
 
 function MemberSettings({ data, tmdbReady, update }: { data: DisplaySettings; tmdbReady: boolean; update: Update }) {
-  const [address, setAddress] = useState(data.embyPublicUrl)
-  const [source, setSource] = useState(data.libraryPosterSource)
+  const [draftAddress, setDraftAddress] = useState<string | null>(null)
+  const [draftSource, setDraftSource] = useState<DisplaySettings['libraryPosterSource'] | null>(null)
+  const address = draftAddress ?? data.embyPublicUrl
+  const source = draftSource ?? data.libraryPosterSource
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback>(null)
   const changed = address.trim() !== data.embyPublicUrl || source !== data.libraryPosterSource
@@ -147,8 +156,8 @@ function MemberSettings({ data, tmdbReady, update }: { data: DisplaySettings; tm
         embyPublicUrl: address.trim(), libraryPosterSource: source,
       })
       update({ embyPublicUrl, libraryPosterSource })
-      setAddress(embyPublicUrl)
-      setSource(libraryPosterSource)
+      setDraftAddress(null)
+      setDraftSource(null)
       setFeedback({ tone: 'ok', text: '已保存展示设置，Emby 连接不受影响。' })
     } catch (e) {
       setFeedback({ tone: 'error', text: errorText(e, '保存失败') })
@@ -158,11 +167,11 @@ function MemberSettings({ data, tmdbReady, update }: { data: DisplaySettings; tm
   }
 
   return (
-    <SettingsCard id="settings-display" icon="library" title="成员与片库" description="控制成员看到的地址和片库海报。">
+    <SettingsCard {...CARDS.display}>
       <form className="settings-form" onSubmit={save}>
         <label className="field">
           <span>成员访问地址</span>
-          <input type="url" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://watch.example.com"
+          <input type="url" value={address} onChange={(e) => setDraftAddress(e.target.value)} placeholder="https://watch.example.com"
             autoComplete="off" spellCheck={false} maxLength={300} aria-describedby="settings-address-hint" disabled={busy} />
         </label>
         <p id="settings-address-hint" className="settings-hint">仪表盘优先显示此地址，用于浏览器直连延迟测试，不影响面板后端连接。留空时成员端不显示地址。</p>
@@ -171,7 +180,7 @@ function MemberSettings({ data, tmdbReady, update }: { data: DisplaySettings; tm
           <div className="segments settings-source-options">
             {(['emby', 'tmdb'] as const).map((value) => (
               <label key={value} className="segment-option settings-source-option">
-                <input className="sr-only" type="radio" name="library-poster-source" value={value} checked={source === value} onChange={() => setSource(value)} />
+                <input className="sr-only" type="radio" name="library-poster-source" value={value} checked={source === value} onChange={() => setDraftSource(value)} />
                 <SegmentIcon name={value === 'emby' ? 'server' : 'film'} tone={value === 'emby' ? 'emerald' : 'sky'} />
                 <span><strong>{value === 'emby' ? 'Emby' : 'TMDB'}</strong><small>{value === 'emby' ? '使用库内海报' : '直接从 TMDB 加载'}</small></span>
               </label>
@@ -220,7 +229,7 @@ function TmdbSettings({ data, update }: { data: TmdbSettingsData; update: Update
   }
 
   return (
-    <SettingsCard id="settings-tmdb" icon="film" title="TMDB 凭据" description="求片搜索与 TMDB 海报共用。"
+    <SettingsCard {...CARDS.tmdb}
       meta={<span className={`tag ${data.configured ? 'tag-ok' : 'tag-dead'}`}>{data.configured ? '已配置' : '未配置'}</span>}>
       <form className="settings-form" onSubmit={(event) => { event.preventDefault(); void send(false) }}>
         <label className="field">
@@ -276,7 +285,7 @@ function AccountSettings({ username, update }: { username: string; update: Updat
   }
 
   return (
-    <SettingsCard id="settings-account" icon="shield" title="管理员账号" description="修改账号名或登录密码。">
+    <SettingsCard {...CARDS.account}>
       <form className="settings-form" onSubmit={save}>
         <label className="field">
           <span>当前密码</span>
@@ -307,29 +316,64 @@ function AccountSettings({ username, update }: { username: string; update: Updat
   )
 }
 
+function PlaceholderField({ children }: { children?: ReactNode }) {
+  return (
+    <div className="field">
+      <span className="skeleton skeleton-line sk-form-label" />
+      {children ?? <span className="skeleton sk-form-control" />}
+    </div>
+  )
+}
+
+function SettingsSkeleton() {
+  return <>
+    <span className="sr-only" role="status">正在加载设置</span>
+    <div className="settings-grid settings-placeholder" aria-hidden="true">
+      {Object.entries(CARDS).map(([key, card]) => (
+        <SettingsCard key={key} {...card} meta={key === 'emby' || key === 'tmdb' ? <span className="skeleton skeleton-line sk-settings-badge" /> : undefined}>
+          <div className="settings-form">
+            <PlaceholderField />
+            {key === 'display' ? (
+              <PlaceholderField><div className="settings-source-options">
+                <span className="skeleton sk-form-control" /><span className="skeleton sk-form-control" />
+              </div></PlaceholderField>
+            ) : key === 'account' ? (
+              <div className="settings-field-pair"><PlaceholderField /><PlaceholderField /></div>
+            ) : <PlaceholderField />}
+            <span className="skeleton skeleton-line sk-settings-hint" />
+            <div className="settings-actions">
+              {(key === 'emby' || key === 'tmdb') && <span className="skeleton sk-form-control" />}
+              <span className="skeleton sk-form-control" />
+            </div>
+          </div>
+        </SettingsCard>
+      ))}
+      <section className="settings-summary">
+        <h2>系统信息</h2>
+        <dl>{Array.from({ length: 3 }, (_, index) => (
+          <div key={index}>
+            <dt><span className="skeleton skeleton-line sk-form-label" /></dt>
+            <dd><span className="skeleton skeleton-line sk-settings-hint" /></dd>
+          </div>
+        ))}</dl>
+      </section>
+    </div>
+  </>
+}
+
 const sourceName = (source: string) => source === 'panel' ? '面板设置' : source === 'env' ? '.env（旧配置）' : '未配置'
 
 export default function Settings() {
   const cache = usePageDataCache()
-  const [data, setData] = useState<SettingsData | null>(null)
-  const [error, setError] = useState('')
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    api<SettingsData>(ENDPOINT, { signal: controller.signal })
-      .then(setData)
-      .catch((e) => { if (!controller.signal.aborted) setError(errorText(e, '加载设置失败')) })
-    return () => controller.abort()
-  }, [attempt])
+  const { data, error, loading, fetching, refresh } = usePageData<SettingsData>(ENDPOINT)
 
   const update: Update = (patch) => {
-    setData((current) => current ? { ...current, ...patch } : current)
+    cache.patch<SettingsData>(ENDPOINT, patch)
     const embyChanged = 'baseUrl' in patch
     const tmdbChanged = 'tmdb' in patch
-    if (embyChanged || tmdbChanged || 'embyPublicUrl' in patch) cache.invalidate('/api/admin/dashboard')
-    if (embyChanged || tmdbChanged) cache.invalidate('/api/admin/plays')
-    if (embyChanged || tmdbChanged || 'libraryPosterSource' in patch) cache.invalidate('/api/admin/library')
+    if (embyChanged || tmdbChanged || 'embyPublicUrl' in patch) void cache.invalidate('/api/admin/dashboard')
+    if (embyChanged || tmdbChanged) void cache.invalidate('/api/admin/plays')
+    if (embyChanged || tmdbChanged || 'libraryPosterSource' in patch) void cache.invalidate('/api/admin/library')
   }
 
   return (
@@ -338,8 +382,13 @@ export default function Settings() {
         <h1>设置</h1>
         <p className="lede">管理 Emby 连接、成员与片库显示，以及管理员账号。</p>
       </div>
-      {data ? (
-        <div className="settings-grid">
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error} <button type="button" className="btn btn-ghost btn-sm" onClick={refresh}>重试</button>
+        </div>
+      )}
+      {loading ? <SettingsSkeleton /> : data && (
+        <div className="settings-grid" aria-busy={fetching}>
           <EmbySettings data={data} update={update} />
           <MemberSettings data={data} tmdbReady={data.tmdb.configured} update={update} />
           <TmdbSettings data={data.tmdb} update={update} />
@@ -358,11 +407,7 @@ export default function Settings() {
             </dl>
           </section>
         </div>
-      ) : error ? (
-        <div className="alert alert-error" role="alert">
-          {error} <button className="btn btn-ghost btn-sm" onClick={() => { setError(''); setAttempt((n) => n + 1) }}>重试</button>
-        </div>
-      ) : <p className="muted" role="status">正在读取设置…</p>}
+      )}
     </div>
   )
 }
