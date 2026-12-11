@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { config } from './config.js'
 
@@ -124,11 +124,14 @@ const SCHEMA = [
   ');',
 ].join('\n')
 
-mkdirSync(config.dataDir, { recursive: true })
-export const db = new DatabaseSync(path.join(config.dataDir, 'panel.db'))
-db.exec('PRAGMA journal_mode = WAL')
-db.exec('PRAGMA foreign_keys = ON')
-db.exec(SCHEMA)
+const dbPath = path.join(config.dataDir, 'panel.db')
+if (config.localPreview) {
+  if (!existsSync(dbPath)) throw new Error('本地预览找不到原项目的数据库，请检查 DATA_DIR')
+} else {
+  mkdirSync(config.dataDir, { recursive: true })
+}
+export const db = new DatabaseSync(dbPath, { readOnly: config.localPreview })
+if (!config.localPreview) initializeSchema()
 
 export function writeTransaction(write: () => void): void {
   db.exec('BEGIN IMMEDIATE')
@@ -148,28 +151,34 @@ function ensureColumn(table: string, column: string, decl: string): boolean {
   db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + decl)
   return true
 }
-ensureColumn('play_records', 'series_id', 'TEXT')
-ensureColumn('play_records', 'deleted_at', 'TEXT')
-ensureColumn('media_requests', 'catalog_key', 'TEXT')
-ensureColumn('media_requests', 'original', 'TEXT')
-ensureColumn('media_requests', 'kind', 'TEXT')
-ensureColumn('media_requests', 'poster', 'TEXT')
-ensureColumn('media_requests', 'version', 'INTEGER NOT NULL DEFAULT 1')
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_media_catalog ON media_requests(catalog_key) WHERE catalog_key IS NOT NULL')
+function initializeSchema() {
+  db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA foreign_keys = ON')
+  db.exec(SCHEMA)
+  ensureColumn('play_records', 'series_id', 'TEXT')
+  ensureColumn('play_records', 'deleted_at', 'TEXT')
+  ensureColumn('media_requests', 'catalog_key', 'TEXT')
+  ensureColumn('media_requests', 'original', 'TEXT')
+  ensureColumn('media_requests', 'kind', 'TEXT')
+  ensureColumn('media_requests', 'poster', 'TEXT')
+  ensureColumn('media_requests', 'version', 'INTEGER NOT NULL DEFAULT 1')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_media_catalog ON media_requests(catalog_key) WHERE catalog_key IS NOT NULL')
 
-// 升级时只回填一次，且不把后来重用同一码的备注归到旧用户上。
-writeTransaction(() => {
-  if (!ensureColumn('panel_users', 'invite_note', 'TEXT')) return
-  db.exec(`
-    UPDATE panel_users
-    SET invite_note = NULLIF(TRIM(invites.note), '')
-    FROM invites
-    WHERE invites.code = panel_users.invite_code AND invites.note IS NOT NULL
-      AND julianday(invites.created_at) <= julianday(panel_users.created_at)
-  `)
-})
+  // 升级时只回填一次，且不把后来重用同一码的备注归到旧用户上。
+  writeTransaction(() => {
+    if (!ensureColumn('panel_users', 'invite_note', 'TEXT')) return
+    db.exec(`
+      UPDATE panel_users
+      SET invite_note = NULLIF(TRIM(invites.note), '')
+      FROM invites
+      WHERE invites.code = panel_users.invite_code AND invites.note IS NOT NULL
+        AND julianday(invites.created_at) <= julianday(panel_users.created_at)
+    `)
+  })
+}
 
 export function audit(actor: string, action: string, target: string, detail: unknown) {
+  if (config.localPreview) return
   db.prepare('INSERT INTO audit_log (actor, action, target, detail) VALUES (?, ?, ?, ?)').run(
     actor, action, target, typeof detail === 'string' ? detail : JSON.stringify(detail ?? null),
   )

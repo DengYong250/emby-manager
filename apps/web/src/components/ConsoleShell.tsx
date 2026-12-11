@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import type { ProfileAvatar } from '../api'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { api, type ProfileAvatar } from '../api'
+import { announceSessionChange, openSessionChannel, PageDataCache, PageDataContext } from '../pageData'
 import { Avatar } from './Avatar'
 import { AvatarPicker } from './AvatarPicker'
 import { Icon } from './Icon'
@@ -34,15 +35,16 @@ const ADMIN_GROUPS: readonly { id: string; label: string; links: readonly Consol
 ]
 const ADMIN_SIDEBAR = ADMIN_GROUPS.flatMap(({ links }) => links)
 
-export function ConsoleShell({ role, name, avatar, embyOn, onAvatarChange, onLogout }: {
+export function ConsoleShell({ role, name, avatar, embyOn, onAvatarChange }: {
   role: Role
   name: string
   avatar: ProfileAvatar | null | undefined
   embyOn: boolean
   onAvatarChange: (avatar: ProfileAvatar | null) => void
-  onLogout: () => void
 }) {
+  const nav = useNavigate()
   const { pathname } = useLocation()
+  const [cache] = useState(() => new PageDataCache(() => nav('/login', { replace: true })))
   const [open, setOpen] = useState(false)
   const [editingAvatar, setEditingAvatar] = useState(false)
   const [avatarSaved, setAvatarSaved] = useState(false)
@@ -56,6 +58,30 @@ export function ConsoleShell({ role, name, avatar, embyOn, onAvatarChange, onLog
   const menuId = `${role}-menu`
   const page = links.find(({ to }) => to === pathname.replace(/\/+$/, ''))
   const title = page?.to === '/admin/requests' ? '求片管理' : page?.label
+
+  useLayoutEffect(() => {
+    cache.open()
+    return () => cache.close()
+  }, [cache])
+
+  useEffect(() => {
+    const channel = openSessionChannel()
+    if (!channel) return
+    channel.onmessage = () => {
+      cache.close()
+      nav('/', { replace: true })
+    }
+    return () => channel.close()
+  }, [cache, nav])
+
+  async function logout() {
+    cache.close()
+    try {
+      await api(isAdmin ? '/api/admin/logout' : '/api/logout', { method: 'POST' })
+      announceSessionChange()
+    } catch { /* Still leave the console if the connection has dropped. */ }
+    nav('/login', { replace: true })
+  }
 
   const closeMenu = useCallback(() => {
     setOpen(false)
@@ -157,7 +183,7 @@ export function ConsoleShell({ role, name, avatar, embyOn, onAvatarChange, onLog
                   : <span className="side-profile-action">更换头像</span>}
               </span>
             </button>
-            <button type="button" className="icon-btn" title="退出登录" aria-label="退出登录" onClick={onLogout}>
+            <button type="button" className="icon-btn" title="退出登录" aria-label="退出登录" onClick={logout}>
               <Icon name="logout" size={15} />
             </button>
           </div>
@@ -186,7 +212,9 @@ export function ConsoleShell({ role, name, avatar, embyOn, onAvatarChange, onLog
             {!isAdmin && <Link to="/wanted" className="btn btn-ghost btn-sm">去求片</Link>}
           </div>
         </header>
-        <main className="content"><div className="content-inner"><Outlet context={avatar} /></div></main>
+        <main className="content"><div className="content-inner">
+          <PageDataContext.Provider value={cache}><Outlet context={avatar} /></PageDataContext.Provider>
+        </div></main>
       </div>
       <MobileNav items={common} open={open} menuId={menuId} onMore={toggleMenu} />
       <span className="avatar-status" role="status">{avatarSaved ? '头像已保存' : ''}</span>

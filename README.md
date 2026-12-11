@@ -149,6 +149,17 @@ docker save emby-panel:latest -o emby-panel.tar    # 拷到 NAS 后 docker load 
 ```
 
 
+### 本地预览（真实数据）
+
+已初始化的项目使用 Node.js 24 运行：
+
+```bash
+npm run build
+npm run preview
+```
+
+打开 `http://127.0.0.1:8989`（如已配置 `PORT`，用该端口），用原账号登录。预览直接读取配置的 `DATA_DIR`（默认 `apps/server/data`）里的 `panel.db`，使用原有 Emby 连接与真实数据，不创建演示数据库，不需要重新填写密钥。它只监听本机，数据库以只读方式打开，不会执行到期账号停用、观影轮询或保存操作。
+
 ### 反向代理（Caddy）
 
 ```
@@ -164,8 +175,8 @@ emby-panel.dy250dy.top {
 管理端「设置」页：
 
 - **Emby 连接**：修改面板实际连接的地址和 API Key，可先「测试连接」再「保存连接」，保存后立即生效。
-- **成员与片库**：单独设置「成员访问地址」，仪表盘优先使用此地址，不参与后端连接；留空时成员端不显示地址。片库海报默认来自 Emby，也可切换为 **TMDB**（需配置凭据，且影片需在 Emby 中有 TMDB ID）。TMDB 模式下图片由浏览器直接向 TMDB CDN 加载，没有海报时显示占位图，不回退到 Emby；播放记录的图片不受此选项影响。
-- **TMDB 凭据**：填 API Key（v3）或 Read Token（v4），二选一、Read Token 优先。用于求片搜索和片库海报；留空字段表示不改，点「清除凭据」可以删掉面板里保存的那份。
+- **成员与片库**：单独设置「成员访问地址」，仪表盘优先使用此地址，不参与后端连接；留空时成员端不显示地址。片库海报默认来自 Emby，也可切换为 **TMDB**（需配置凭据，且影片需在 Emby 中有 TMDB ID）。TMDB 模式下图片由浏览器直接向 TMDB CDN 加载，没有海报时显示占位图，不回退到 Emby；仪表盘播放卡、观影记录和求片固定使用 TMDB 图片，不受片库选项影响。
+- **TMDB 凭据**：填 API Key（v3）或 Read Token（v4），二选一、Read Token 优先。用于求片搜索、仪表盘与观影记录的图片，以及 TMDB 模式下的片库海报；留空字段表示不改，点「清除凭据」可以删掉面板里保存的那份。
 - **管理员账号**：输入当前密码后，可以改账号名或设新密码（至少 8 位）。改完下次登录用新账号。
 - **系统信息**：面板地址、Emby 连接与 API Key 来源、TMDB 凭据来源。
 
@@ -266,6 +277,7 @@ scripts/build.sh     构建脚本
 | GET | `/api/dashboard` / `/api/admin/dashboard` | 成员 / 管理员概览 |
 | GET | `/api/library` / `/api/admin/library` | 成员 / 管理员片库 |
 | GET | `/api/library/poster/:type/:id` | TMDB 模式下解析海报，重定向至 TMDB CDN |
+| GET | `/api/tmdb/artwork/:type/:id/:kind` | 解析已签名的播放卡 / 观影记录图片，重定向至 TMDB CDN |
 | GET/POST | `/api/admin/invites` | 邀请码列表 / 生成 |
 | POST | `/api/admin/invites/:id/revoke` | 作废邀请码 |
 | DELETE | `/api/admin/invites/:id` | 删除邀请码 |

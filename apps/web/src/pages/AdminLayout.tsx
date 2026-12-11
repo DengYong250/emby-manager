@@ -23,11 +23,6 @@ export default function AdminLayout() {
     return () => controller.abort()
   }, [])
 
-  async function logout() {
-    await api('/api/admin/logout', { method: 'POST' }).catch(() => undefined)
-    nav('/login', { replace: true })
-  }
-
   return <ConsoleShell role="admin" name={profile?.username || ''} avatar={profile ? profile.avatar ?? null : undefined}
-    embyOn={embyOn} onLogout={logout} onAvatarChange={(avatar) => setProfile((p) => p && { ...p, avatar })} />
+    embyOn={embyOn} onAvatarChange={(avatar) => setProfile((p) => p && { ...p, avatar })} />
 }

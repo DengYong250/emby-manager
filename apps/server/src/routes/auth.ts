@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { createSession, destroySession, readSession, setSessionCookie, requireAdmin } from '../session.js'
 import { db, audit } from '../db.js'
+import { config } from '../config.js'
 import { emby } from '../emby.js'
 import { adminUsername, setupDone, verifyAdmin } from '../admin.js'
 import { getAvatar } from '../avatars.js'
@@ -70,7 +71,9 @@ export async function authRoutes(app: FastifyInstance) {
       if (row.expires_at && new Date(row.expires_at).getTime() < Date.now()) {
         return reply.code(403).send({ error: '账号已到期，请联系管理员续期' })
       }
-      db.prepare('UPDATE panel_users SET last_seen_at = ? WHERE id = ?').run(new Date().toISOString(), row.id)
+      if (!config.localPreview) {
+        db.prepare('UPDATE panel_users SET last_seen_at = ? WHERE id = ?').run(new Date().toISOString(), row.id)
+      }
       const sid = createSession('member', row.id, req)
       setSessionCookie(reply, sid)
       audit(row.name, 'member.login', req.ip, null)

@@ -112,7 +112,19 @@
 .playing-remote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 5px; font-size: 10px; color: var(--muted); }
 @media (min-width: 640px) { .playing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .playing-poster { flex-basis: 88px; } }
 @media (min-width: 1280px) { .playing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.dashboard-lede { height: 1.55em; display: flex; align-items: center; --skeleton-width: 150px; }
+.media-stat-placeholder { --skeleton-width: 46px; --skeleton-height: 20px; margin-block: 4px; }
+.playing-count-placeholder { width: 54px; height: 20px; flex: none; border-radius: var(--r-xs); }
+.playing-skeleton { pointer-events: none; }
+.playing-user-placeholder { --skeleton-width: 38%; }
+.playing-title-placeholder { --skeleton-width: 78%; --skeleton-height: 17px; margin-top: 8px; }
+.playing-mode-placeholder { --skeleton-width: 32%; }
+.playing-client-placeholder { --skeleton-width: 44%; }
+.server-address-placeholder { --skeleton-width: 180px; }
+@media (max-width: 1279px) { .playing-skeleton > :nth-child(n+3) { display: none; } }
 @media (max-width: 639px) {
+  .media-stat-placeholder { margin-block: 2px; }
+  .playing-skeleton > :nth-child(n+2) { display: none; }
   .playing-refresh span { display: none; }
   .playing-toggle { gap: 8px; }
   .playing-title-row h3 { font-size: 13px; }

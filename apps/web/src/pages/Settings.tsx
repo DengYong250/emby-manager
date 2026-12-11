@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, type DisplaySettings } from '../api'
 import { Icon } from '../components/Icon'
 import { SegmentIcon } from '../components/SegmentIcon'
+import { usePageDataCache } from '../pageData'
 
 const ENDPOINT = '/api/admin/settings'
 
@@ -309,6 +310,7 @@ function AccountSettings({ username, update }: { username: string; update: Updat
 const sourceName = (source: string) => source === 'panel' ? '面板设置' : source === 'env' ? '.env（旧配置）' : '未配置'
 
 export default function Settings() {
+  const cache = usePageDataCache()
   const [data, setData] = useState<SettingsData | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -321,7 +323,14 @@ export default function Settings() {
     return () => controller.abort()
   }, [attempt])
 
-  const update: Update = (patch) => setData((current) => current ? { ...current, ...patch } : current)
+  const update: Update = (patch) => {
+    setData((current) => current ? { ...current, ...patch } : current)
+    const embyChanged = 'baseUrl' in patch
+    const tmdbChanged = 'tmdb' in patch
+    if (embyChanged || tmdbChanged || 'embyPublicUrl' in patch) cache.invalidate('/api/admin/dashboard')
+    if (embyChanged || tmdbChanged) cache.invalidate('/api/admin/plays')
+    if (embyChanged || tmdbChanged || 'libraryPosterSource' in patch) cache.invalidate('/api/admin/library')
+  }
 
   return (
     <div className="settings-page">

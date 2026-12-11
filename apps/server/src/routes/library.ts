@@ -5,7 +5,8 @@ import { config } from '../config.js'
 import { db } from '../db.js'
 import { displaySettings, libraryPosterSource } from '../displaySettings.js'
 import { emby, type EmbySession } from '../emby.js'
-import { parseMovieKey, tmdbPoster, tmdbReady } from '../tmdb.js'
+import { mediaArtworkPath, tmdbProviderId, validMediaArtworkSignature } from '../media-artwork.js'
+import { parseMovieKey, tmdbArtwork, tmdbReady, type TmdbArtworkKind } from '../tmdb.js'
 import { effectiveBaseUrl } from './settings.js'
 
 interface EmbyItem {
@@ -45,6 +46,16 @@ function validPosterSignature(movieKey: string, sig: unknown): boolean {
     timingSafeEqual(Buffer.from(sig), Buffer.from(posterSignature(movieKey)))
 }
 
+async function sendTmdbArtwork(reply: FastifyReply, movieKey: string, kind: TmdbArtworkKind) {
+  try {
+    const url = await tmdbArtwork(movieKey, kind)
+    if (!url) return reply.header('cache-control', 'private, max-age=300').code(404).send({ error: '没有图片' })
+    return reply.header('cache-control', 'private, max-age=21600').redirect(url)
+  } catch {
+    return reply.header('cache-control', 'no-store').code(503).send({ error: '暂时无法读取 TMDB 图片' })
+  }
+}
+
 function ticksToMin(ticks?: number): number | null {
   if (!ticks) return null
   return Math.round(ticks / 600_000_000)
@@ -55,11 +66,43 @@ function ticksToSec(ticks?: number): number | null {
   return Math.round(ticks / 10_000_000)
 }
 
-function watchRow(s: EmbySession, resolvedSeriesId?: string | null) {
+async function playingMetadata(itemIds: Array<string | null>, fields: 'SeriesId' | 'ProviderIds') {
+  type Item = { Id: string; SeriesId?: string; ProviderIds?: Record<string, string | number> }
+  const ids = [...new Set(itemIds.filter((id): id is string => Boolean(id)))]
+  const metadata = new Map<string, Item>()
+  for (let start = 0; start < ids.length; start += 80) {
+    try {
+      const params = new URLSearchParams({ Ids: ids.slice(start, start + 80).join(','), Fields: fields })
+      const result = await emby.get<{ Items?: Item[] }>('/emby/Items?' + params, 5000)
+      for (const item of result?.Items || []) metadata.set(item.Id, item)
+    } catch {
+      // Unavailable metadata should not hide the playback session.
+    }
+  }
+  return metadata
+}
+
+async function watchingRows(sessions: EmbySession[]) {
+  const playing = sessions.flatMap((session) => session.NowPlayingItem ? [{ session, item: session.NowPlayingItem }] : [])
+  const episodes = await playingMetadata(playing.filter(({ item }) => item.Type === 'Episode' && !item.SeriesId)
+    .map(({ item }) => item.Id), 'SeriesId')
+  const artworkEnabled = playing.length > 0 && tmdbReady()
+  const works = playing.map(({ session, item }) => {
+    const isEpisode = item.Type === 'Episode'
+    const seriesId = isEpisode ? item.SeriesId || episodes.get(item.Id)?.SeriesId || null : null
+    const workId = isEpisode ? seriesId : item.Type === 'Movie' || item.Type === 'Series' ? item.Id || null : null
+    // An episode's TMDB ID is not the show's ID; look up the parent series instead.
+    const tmdbId = artworkEnabled && workId && !isEpisode ? tmdbProviderId(item.ProviderIds) : null
+    return { session, seriesId, workId, tmdbId }
+  })
+  const metadata = artworkEnabled ? await playingMetadata(works.filter((w) => !w.tmdbId).map((w) => w.workId), 'ProviderIds') : null
+  return works.map(({ session, seriesId, workId, tmdbId }) =>
+    watchRow(session, seriesId, tmdbId ?? tmdbProviderId(workId ? metadata?.get(workId)?.ProviderIds : undefined)))
+}
+
+function watchRow(s: EmbySession, seriesId: string | null, tmdbId: string | null) {
   const item = s.NowPlayingItem
-  const isEpisode = item?.Type === 'Episode'
-  const seriesId = isEpisode ? item?.SeriesId || resolvedSeriesId || null : null
-  const posterId = isEpisode ? seriesId : item?.Id || null
+  const type = item?.Type || null
   const pos = s.PlayState?.PositionTicks ?? 0
   const runtime = item?.RunTimeTicks ?? 0
   const pct = runtime > 0 ? Math.min(100, Math.round((pos / runtime) * 100)) : null
@@ -72,8 +115,8 @@ function watchRow(s: EmbySession, resolvedSeriesId?: string | null) {
     userId: s.UserId || null,
     title: item?.Name || '',
     series: item?.SeriesName || null,
-    type: item?.Type || null,
-    seriesId: seriesId,
+    type,
+    seriesId,
     season: item?.ParentIndexNumber ?? null,
     episode: item?.IndexNumber ?? null,
     device: s.DeviceName || null,
@@ -87,8 +130,8 @@ function watchRow(s: EmbySession, resolvedSeriesId?: string | null) {
     mode,
     videoCodec: tc?.VideoCodec || null,
     audioCodec: tc?.AudioCodec || null,
-    poster: posterId ? '/api/img/' + posterId + '?h=360' : null,
-    backdrop: item?.BackdropImageTags?.length ? '/api/img/' + item.Id + '?type=backdrop&h=720' : null,
+    poster: mediaArtworkPath(type, tmdbId),
+    backdrop: mediaArtworkPath(type, tmdbId, 'backdrop'),
     lastActivity: s.LastActivityDate || null,
   }
 }
@@ -117,22 +160,7 @@ export async function libraryRoutes(app: FastifyInstance) {
     } catch {
       if (adminView) return reply.code(502).send({ error: '无法连接 Emby 服务器' })
     }
-    const watchedSessions = sessions.filter((s) => s.NowPlayingItem)
-    const episodeIds = watchedSessions
-      .filter((s) => s.NowPlayingItem?.Type === 'Episode' && !s.NowPlayingItem.SeriesId)
-      .map((s) => s.NowPlayingItem!.Id)
-    const seriesIdsByEpisode = new Map<string, string>()
-    if (episodeIds.length) {
-      try {
-        const res = await emby.get<{ Items?: Array<{ Id: string; SeriesId?: string }> }>(
-          '/emby/Items?Ids=' + [...new Set(episodeIds)].join(',') + '&Fields=SeriesId',
-        )
-        for (const item of res?.Items || []) {
-          if (item.SeriesId) seriesIdsByEpisode.set(item.Id, item.SeriesId)
-        }
-      } catch {}
-    }
-    const watched = watchedSessions.map((s) => watchRow(s, s.NowPlayingItem?.Id ? seriesIdsByEpisode.get(s.NowPlayingItem.Id) : null))
+    const watched = await watchingRows(sessions)
     const pending = db.prepare("SELECT COUNT(*) AS n FROM media_requests WHERE status = 'pending'").get() as { n: number }
     const members = db.prepare('SELECT COUNT(*) AS n FROM panel_users').get() as { n: number }
     // 概览左栏的待处理清单，只取最近几条，完整列表去求片管理页
@@ -292,13 +320,20 @@ export async function libraryRoutes(app: FastifyInstance) {
     if (!validPosterSignature(movieKey, (req.query as { sig?: unknown }).sig)) {
       return reply.code(404).send({ error: '没有海报' })
     }
-    try {
-      const url = await tmdbPoster(movieKey)
-      if (!url) return reply.header('cache-control', 'private, max-age=300').code(404).send({ error: '没有海报' })
-      return reply.header('cache-control', 'private, max-age=21600').redirect(url)
-    } catch {
-      return reply.header('cache-control', 'no-store').code(503).send({ error: '暂时无法读取 TMDB 海报' })
+    return sendTmdbArtwork(reply, movieKey, 'poster')
+  })
+
+  // Playback artwork always uses TMDB, independent of the library's poster source.
+  app.get('/api/tmdb/artwork/:type/:id/:kind', { preHandler: requireMember }, async (req, reply) => {
+    const { type, id, kind } = req.params as { type: string; id: string; kind: string }
+    const movieKey = type + ':' + id
+    if (!parseMovieKey(movieKey) || (kind !== 'poster' && kind !== 'backdrop')) {
+      return reply.code(400).send({ error: '图片地址不合法' })
     }
+    if (!tmdbReady() || !validMediaArtworkSignature(movieKey, kind, (req.query as { sig?: unknown }).sig)) {
+      return reply.code(404).send({ error: '没有图片' })
+    }
+    return sendTmdbArtwork(reply, movieKey, kind)
   })
 
   // 海报代理：浏览器不直连 Emby，避免把 API Key 暴露到前端

@@ -105,6 +105,7 @@ export function HistoryView({ title, count, total, summary, filters, query, onQu
   const countLabel = total === null ? '—' : !filtered && total > 0 ? `${count} / ${total}` : count
   const badge = <span role="status">{countLabel}<span className="sr-only"> 条记录</span></span>
   const busy = refreshing || refreshDisabled
+  const loading = total === null && refreshing
 
   return (
     <div className="page playback-history">
@@ -121,7 +122,7 @@ export function HistoryView({ title, count, total, summary, filters, query, onQu
             </details>
           ) : <span className="record-count num">{badge}</span>}
         </div>
-        <button className="record-button record-refresh" type="button" onClick={onRefresh} disabled={busy} aria-busy={refreshing}>
+        <button className="record-button record-refresh" type="button" onClick={onRefresh} disabled={busy} aria-busy={refreshing && !loading}>
           <Icon name="refresh" size={14} />刷新
         </button>
       </header>
@@ -143,7 +144,7 @@ export function HistoryView({ title, count, total, summary, filters, query, onQu
       {notice && <p className="record-notice" role="status">{notice}</p>}
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       {total === null ? (
-        refreshing && <div className="record-loading" role="status">正在读取记录…</div>
+        loading && <HistorySkeleton />
       ) : count === 0 ? (
         <section className="record-empty" aria-labelledby="record-empty-title">
           <span className="record-empty-icon"><Icon name="navFilm" size={28} /></span>
@@ -156,6 +157,36 @@ export function HistoryView({ title, count, total, summary, filters, query, onQu
       ) : <div className="record-list" aria-busy={refreshing}>{children}</div>}
     </div>
   )
+}
+
+function HistorySkeleton() {
+  return <>
+    <span className="sr-only" role="status">正在加载观影记录</span>
+    <div className="record-list record-skeleton" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <div className="record-card" data-has-action="" key={i}>
+          <div className="record-cover skeleton" />
+          <div className="record-body">
+            <div className="record-card-heading">
+              <span className="skeleton skeleton-line record-placeholder-title" />
+              <span className="skeleton skeleton-line record-placeholder-chip" />
+              <span className="skeleton skeleton-line record-placeholder-chip" />
+              <span className="skeleton skeleton-line record-placeholder-date" />
+            </div>
+            <div className="record-meta">
+              {[0, 1, 2, 3].map((j) => <span className="skeleton skeleton-line record-placeholder-chip" key={j} />)}
+            </div>
+          </div>
+          <div className="record-actions">
+            <div className="record-action-stack">
+              <span className="skeleton record-placeholder-action" />
+              <span className="skeleton record-placeholder-action" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </>
 }
 
 function HistoryPoster({ poster, tv }: { poster: string | null; tv: boolean }) {

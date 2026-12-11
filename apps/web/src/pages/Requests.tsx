@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate, useOutletContext } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import { api, ApiError, type ProfileAvatar, type RequestRow } from '../api'
 import { EmptyState } from '../components/EmptyState'
 import { Icon } from '../components/Icon'
@@ -18,13 +18,16 @@ import {
   type SortKey,
   type StatusKey,
 } from '../components/plaza'
+import { usePageData, usePageDataCache } from '../pageData'
 import './request-board.css'
 
 export default function Requests({ admin = false }: { admin?: boolean }) {
-  const nav = useNavigate()
+  const cache = usePageDataCache()
+  const endpoint = admin ? '/api/admin/requests' : '/api/requests'
+  const { data, error, fetching, loading, refresh } = usePageData<{ rows: RequestRow[] }>(endpoint)
+  const rows = data?.rows
   const avatar = useOutletContext<ProfileAvatar | null | undefined>()
   const pageSize = admin ? 12 : 9
-  const [rows, setRows] = useState<RequestRow[] | null>(null)
   const [statusQ, setStatusQ] = useState<StatusKey>('')
   const [kindQ, setKindQ] = useState<'' | 'movie' | 'series'>('')
   const [sort, setSort] = useState<SortKey>('newest')
@@ -36,25 +39,12 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
   const [flash, setFlash] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [configured, setConfigured] = useState(true)
 
-  const load = useCallback(() => {
-    api<{ rows: RequestRow[] }>(admin ? '/api/admin/requests' : '/api/requests')
-      .then((r) => setRows(r.rows))
-      .catch((e) => setFlash({ tone: 'error', text: e instanceof ApiError ? e.message : '加载失败' }))
-  }, [admin])
-
-  useEffect(load, [load])
+  const onChanged = () => cache.invalidate(endpoint)
 
   useEffect(() => {
     if (admin) return
     const controller = new AbortController()
     const { signal } = controller
-    api<{ loggedIn: boolean; role?: string }>('/api/me', { signal })
-      .then((r) => {
-        if (signal.aborted) return
-        if (!r.loggedIn) nav('/login', { replace: true })
-        else if (r.role === 'admin') nav('/admin/requests', { replace: true })
-      })
-      .catch(() => { if (!signal.aborted) nav('/login', { replace: true }) })
     api<{ configured: boolean }>('/api/tmdb/status', { signal })
       .then((r) => { if (!signal.aborted) setConfigured(r.configured) })
       .catch(() => undefined)
@@ -70,7 +60,7 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
       controller.abort()
       document.removeEventListener('keydown', onKey)
     }
-  }, [admin, nav])
+  }, [admin])
 
   useEffect(() => { setPage(1) }, [statusQ, kindQ, q, sort])
 
@@ -92,7 +82,7 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
     try {
       const res = await api<{ added: boolean }>('/api/requests/' + row.id + '/support', { method: 'POST' })
       setFlash({ tone: 'ok', text: res.added ? '记上了，又多一个人想看。' : '你已经在同求名单里了。' })
-      load()
+      onChanged()
     } catch (e) {
       setFlash({ tone: 'error', text: e instanceof ApiError ? e.message : '操作失败' })
     } finally {
@@ -126,9 +116,10 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
       {!admin && !configured && <div className="alert alert-error">服务端没有配置 TMDB 凭据，搜片和添加求片暂时不可用。</div>}
       {flash && <div className={'alert ' + (flash.tone === 'ok' ? 'alert-ok' : 'alert-error')} role="status">{flash.text}</div>}
 
-      {rows === null ? (
-        <div className="plaza-loading" role="status"><span className="spinner" aria-hidden="true" />正在读取求片…</div>
-      ) : filtered.length === 0 ? (
+      {error && <div className="alert alert-error" role="alert">
+        {error} <button type="button" className="btn btn-ghost btn-sm" onClick={refresh}>重试</button>
+      </div>}
+      {loading ? <RequestSkeleton /> : !rows ? null : filtered.length === 0 ? (
         <EmptyState icon="inbox" title={filteredActive ? '没有符合条件的求片' : '还没有人求片'} hint={emptyHint}>
           {filteredActive ? (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setStatusQ(''); setKindQ(''); setQ('') }}>清除筛选</button>
@@ -137,7 +128,7 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
           )}
         </EmptyState>
       ) : (
-        <div className="movie-grid">
+        <div className="movie-grid" aria-busy={fetching}>
           {pageRows.map((row) => <RequestCard key={row.id} admin={admin}
             row={row.mine && avatar !== undefined ? { ...row, requesterAvatar: avatar } : row}
             busy={busy === row.id} onOpen={() => setDetail(row)} onSupport={admin ? undefined : support} />)}
@@ -145,8 +136,41 @@ export default function Requests({ admin = false }: { admin?: boolean }) {
       )}
 
       <RequestPager page={current} pages={pages} onPage={setPage} />
-      {detail && <RequestDialog row={detail} admin={admin} onClose={() => setDetail(null)} onChanged={load} />}
-      {!admin && addOpen && <AddDialog initialQuery={q} onClose={() => setAddOpen(false)} onAdded={load} />}
+      {detail && <RequestDialog row={detail} admin={admin} onClose={() => setDetail(null)} onChanged={onChanged} />}
+      {!admin && addOpen && <AddDialog initialQuery={q} onClose={() => setAddOpen(false)} onAdded={onChanged} />}
     </div>
   )
+}
+
+function RequestSkeleton() {
+  return <>
+    <span className="sr-only" role="status">正在加载求片</span>
+    <div className="movie-grid request-skeleton" aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div className="movie-card" key={i}>
+          <div className="card-main">
+            <div className="card-art card-cover skeleton" />
+            <div className="card-copy">
+              <span className="skeleton skeleton-line request-placeholder-title" />
+              <div className="card-chips">
+                <span className="skeleton skeleton-line request-placeholder-chip" />
+                <span className="skeleton skeleton-line request-placeholder-chip" />
+              </div>
+              <div className="card-tools">
+                <span className="skeleton skeleton-line request-placeholder-date" />
+                <span className="skeleton request-placeholder-actions" />
+              </div>
+            </div>
+          </div>
+          <div className="card-footer">
+            <div className="requester">
+              <span className="skeleton request-placeholder-avatar" />
+              <span className="skeleton skeleton-line request-placeholder-name" />
+              <span className="skeleton skeleton-line request-placeholder-date" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </>
 }

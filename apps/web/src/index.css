@@ -396,6 +396,14 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
   animation: sweep 1.4s ease-in-out infinite;
 }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.skeleton-line {
+  display: block;
+  width: var(--skeleton-width, 100%);
+  max-width: 100%;
+  height: var(--skeleton-height, 12px);
+  border-radius: var(--r-pill);
+}
+@media (prefers-reduced-motion: reduce) { .skeleton::after { display: none; } }
 
 /* ---------- 成员求片列表 ---------- */
 .req-list { display: flex; flex-direction: column; }
@@ -746,7 +754,6 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .request-pager { display: flex; justify-content: flex-end; margin-top: 18px; }
 .pager .num { font-size: 12px; color: var(--muted); }
 .num { font-variant-numeric: tabular-nums; }
-.plaza-loading { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 64px 0; font-size: 13px; color: var(--muted); }
 .spinner { width: 15px; height: 15px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: plaza-spin .8s linear infinite; }
 @keyframes plaza-spin { to { transform: rotate(360deg); } }
 

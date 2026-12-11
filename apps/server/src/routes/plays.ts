@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { db, audit, getSetting, setSetting } from '../db.js'
+import { config } from '../config.js'
 import { emby } from '../emby.js'
 import { applyHistoryAction, historyActionSchema, HistoryActionError, historyItems, historyViewers, saveWatchMark, type PlayRow } from '../play-history.js'
 import { requireAdmin, requireMember } from '../session.js'
@@ -111,8 +112,9 @@ export async function playRoutes(app: FastifyInstance) {
     return { ok: true, event: ev, record: id }
   })
 
-  app.get('/api/admin/webhook', { preHandler: requireAdmin }, async () => {
-    const token = webhookToken()
+  app.get('/api/admin/webhook', { preHandler: requireAdmin }, async (_req, reply) => {
+    const token = config.localPreview ? getSetting('webhook_token') : webhookToken()
+    if (!token) return reply.code(404).send({ error: '原项目未配置 Webhook 密钥' })
     return { url: '/api/emby/webhook?key=' + token, token }
   })
 

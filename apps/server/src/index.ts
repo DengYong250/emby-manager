@@ -19,13 +19,26 @@ import { setupDone } from './admin.js'
 import { emby } from './emby.js'
 
 if (!setupDone()) {
+  if (config.localPreview) throw new Error('本地预览需要原项目已初始化的面板数据，请检查 DATA_DIR')
   console.warn('[setup] 面板还没有初始化：浏览器打开面板，按向导设置管理员账号、Emby 地址和 API Key')
+}
+if (config.localPreview && !emby.apiKey.trim()) {
+  throw new Error('原项目没有已保存的 Emby API Key，请检查配置后再启动预览')
 }
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL || 'info' },
-  trustProxy: true,
+  trustProxy: !config.localPreview,
 })
+
+if (config.localPreview) {
+  const authPaths = new Set(['/api/login', '/api/logout', '/api/admin/logout'])
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return
+    if (req.method === 'POST' && authPaths.has(req.url.split('?')[0] ?? '')) return
+    return reply.code(405).send({ error: '本地预览为只读，不能修改真实数据' })
+  })
+}
 
 await app.register(cookie)
 await app.register(rateLimit, {
@@ -105,15 +118,17 @@ process.on('SIGTERM', async () => { await app.close(); process.exit(0) })
 
 await app.listen({ port: config.port, host: config.host })
 
-// 每 5 分钟扫一次到期成员，把过期账号在 Emby 里停用
-const sweep = () => sweepExpired()
-  .then((n) => { if (n > 0) app.log.info('已停用 ' + n + ' 个到期账号') })
-  .catch((e) => app.log.error({ err: e }, 'sweepExpired failed'))
-sweep()
-setInterval(sweep, 5 * 60_000).unref()
+if (!config.localPreview) {
+  // 每 5 分钟扫一次到期成员，把过期账号在 Emby 里停用
+  const sweep = () => sweepExpired()
+    .then((n) => { if (n > 0) app.log.info('已停用 ' + n + ' 个到期账号') })
+    .catch((e) => app.log.error({ err: e }, 'sweepExpired failed'))
+  sweep()
+  setInterval(sweep, 5 * 60_000).unref()
 
-// 兜底轮询：Webhook 漏事件时也能补上观影记录
-const poll = () => pollSessions().catch((e) => app.log.error({ err: e }, 'pollSessions failed'))
-setTimeout(poll, 5000)
-setInterval(poll, 60_000).unref()
-app.log.info('Emby 面板已启动: http://127.0.0.1:' + config.port)
+  // 兜底轮询：Webhook 漏事件时也能补上观影记录
+  const poll = () => pollSessions().catch((e) => app.log.error({ err: e }, 'pollSessions failed'))
+  setTimeout(poll, 5000)
+  setInterval(poll, 60_000).unref()
+}
+app.log.info((config.localPreview ? '真实数据只读预览' : 'Emby 面板') + '已启动: http://127.0.0.1:' + config.port)

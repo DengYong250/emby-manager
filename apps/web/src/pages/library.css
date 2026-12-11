@@ -42,7 +42,7 @@
 .library-notice { border: 1px solid var(--line); color: var(--muted); }
 .library-summary {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-  gap: 4px 10px; margin: 10px 0 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+  gap: 4px 10px; min-height: 18px; margin: 10px 0 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
 }
 .library-source { font-size: 11px; }
 .library-empty { border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
@@ -85,8 +85,11 @@
 }
 .library-line { width: 78%; height: 12px; border-radius: 4px; background: var(--surface-2); }
 .library-line-short { width: 42%; margin-top: 7px; }
+.library-summary-count { width: 92px; }
+.library-summary-source { width: 52px; }
+.library-card-placeholder { pointer-events: none; }
 @media (hover: hover) {
-  .library-grid:not(.library-loading) .library-card:hover { border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); box-shadow: var(--shadow-sm); }
+  .library-card:not(.library-card-placeholder):hover { border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); box-shadow: var(--shadow-sm); }
 }
 @media (max-width: 639px) {
   .library-tools { padding: 12px; }

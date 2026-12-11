@@ -12,6 +12,16 @@
 @container finder-requests (min-width: 936px) {
   .finder-board .movie-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+.request-skeleton { pointer-events: none; }
+.request-placeholder-title { --skeleton-width: 78%; --skeleton-height: 18px; }
+.request-placeholder-chip { --skeleton-width: 64px; --skeleton-height: 19px; }
+.request-placeholder-date { --skeleton-width: 54px; --skeleton-height: 10px; }
+.request-placeholder-actions { width: 72px; max-width: 100%; height: 28px; margin-inline-start: auto; border-radius: var(--r-sm); }
+.request-placeholder-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; }
+.request-placeholder-name { --skeleton-width: 56px; margin-inline-end: auto; }
+@container finder-requests (width < 640px) {
+  .request-skeleton > :nth-child(n+4) { display: none; }
+}
 @media (max-width: 760px) {
   .finder-board .plaza-filters {
     --picker-padding: 6px; --picker-gap: 4px; --picker-font: var(--type-meta);

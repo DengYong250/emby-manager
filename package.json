@@ -11,6 +11,7 @@
     "dev:api": "npm run dev -w apps/server",
     "dev:web": "npm run dev -w apps/web",
     "build": "sh scripts/build.sh",
+    "preview": "node apps/server/dist/index.js --local-preview",
     "start": "node apps/server/dist/index.js"
   },
   "devDependencies": {

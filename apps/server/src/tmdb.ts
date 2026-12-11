@@ -11,7 +11,9 @@ export class TmdbError extends Error {
 }
 
 const API = config.tmdbBase.endsWith('/') ? config.tmdbBase : config.tmdbBase + '/'
-const IMAGE = 'https://image.tmdb.org/t/p/w342'
+const IMAGE = 'https://image.tmdb.org/t/p/'
+
+export type TmdbArtworkKind = 'poster' | 'backdrop'
 
 export interface Movie {
   movieKey: string
@@ -101,8 +103,8 @@ async function read(path: string, params: Record<string, string> = {}): Promise<
   }
 }
 
-function posterUrl(path: unknown): string {
-  return typeof path === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path) ? IMAGE + path : ''
+function imageUrl(path: unknown, size: 'w342' | 'w780'): string {
+  return typeof path === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path) ? IMAGE + size + path : ''
 }
 
 function pick(row: any, type: 'movie' | 'tv'): Movie | null {
@@ -113,7 +115,7 @@ function pick(row: any, type: 'movie' | 'tv'): Movie | null {
   if (!title) return null
   const date = isMovie ? row.release_date : row.first_air_date
   const year = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Number(date.slice(0, 4)) : null
-  return { movieKey: type + ':' + row.id, title, original: original || title, year, kind: isMovie ? 'movie' : 'series', poster: posterUrl(row.poster_path) }
+  return { movieKey: type + ':' + row.id, title, original: original || title, year, kind: isMovie ? 'movie' : 'series', poster: imageUrl(row.poster_path, 'w342') }
 }
 
 export function parseMovieKey(key: string): { type: 'movie' | 'tv'; id: number } | null {
@@ -152,15 +154,17 @@ export async function tmdbResolve(movieKey: string): Promise<Movie | null> {
   })
 }
 
-export async function tmdbPoster(movieKey: string): Promise<string> {
+export async function tmdbArtwork(movieKey: string, kind: TmdbArtworkKind): Promise<string> {
   const key = parseMovieKey(movieKey)
   if (!key) throw new TmdbError(400, '影片编号不合法')
-  return cached('poster:' + movieKey, 6 * 60 * 60000, () => withPosterSlot(async () => {
+  // Posters and backdrops for the same title share one lookup, including the library poster.
+  const images = await cached('artwork:' + movieKey, 6 * 60 * 60000, () => withPosterSlot(async () => {
     const row = await read(key.type + '/' + key.id)
-    if (!row) return ''
+    if (!row) return { poster: '', backdrop: '' }
     if (row.id !== key.id) throw new TmdbError(502, 'TMDB 返回的影片编号不匹配')
-    return posterUrl(row.poster_path)
+    return { poster: imageUrl(row.poster_path, 'w342'), backdrop: imageUrl(row.backdrop_path, 'w780') }
   }), posterPending)
+  return images[kind]
 }
 
 export function tmdbReady(): boolean {

@@ -30,8 +30,8 @@ export default function App() {
       <Route path="/me" element={<Navigate to="/history" replace />} />
       <Route path="/requests" element={<Navigate to="/wanted" replace />} />
 
+      <Route path="/" element={<RootRedirect />} />
       <Route path="/" element={<MemberLayout />}>
-        <Route index element={<RootRedirect />} />
         <Route path="overview" element={<Dashboard base="/api" member />} />
         <Route path="library" element={<Library base="/api" />} />
         <Route path="history" element={<Me />} />

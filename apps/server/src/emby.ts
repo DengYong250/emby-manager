@@ -53,6 +53,7 @@ export interface EmbySession {
     IndexNumber?: number
     ParentIndexNumber?: number
     RunTimeTicks?: number
+    ProviderIds?: Record<string, string | number>
     ImageTags?: Record<string, string>
     BackdropImageTags?: string[]
   }
@@ -83,6 +84,10 @@ export class EmbyClient {
   }
 
   async request<T>(method: string, path: string, body?: unknown, timeoutMs = 15000): Promise<T> {
+    const login = method === 'POST' && path === '/emby/Users/AuthenticateByName'
+    if (config.localPreview && method !== 'GET' && method !== 'HEAD' && !login) {
+      throw new EmbyError(405, '', '只读预览不允许修改 Emby')
+    }
     const res = await fetch(this.baseUrl + path, {
       method,
       headers: body ? { ...this.headers(), 'Content-Type': 'application/json' } : this.headers(),

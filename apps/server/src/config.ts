@@ -25,10 +25,12 @@ loadEnvFile(path.join(REPO_ROOT, '.env'))
 loadEnvFile(path.join(PKG_ROOT, '.env'))
 
 const env = process.env
+const localPreview = process.argv.includes('--local-preview')
 
 export const config = {
+  localPreview,
   port: Number(env.PORT || 8989),
-  host: env.HOST || '0.0.0.0',
+  host: localPreview ? '127.0.0.1' : env.HOST || '0.0.0.0',
   dataDir: env.DATA_DIR || path.join(PKG_ROOT, 'data'),
   embyBaseUrl: (env.EMBY_BASE_URL || 'http://127.0.0.1:8096').replace(/\/$/, ''),
   embyPublicUrl: (env.EMBY_PUBLIC_URL || '').trim(),

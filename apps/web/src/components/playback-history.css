@@ -132,12 +132,17 @@
 .record-menu-danger button, .record-menu-danger button svg { color: var(--danger); }
 .record-menu-danger button:not(:disabled):hover { background: var(--danger-soft); }
 
-.record-empty, .record-loading { display: grid; justify-items: center; padding: 44px 16px; border: 2px dashed var(--record-border); border-radius: var(--r); background: color-mix(in srgb, var(--surface-2) 25%, transparent); text-align: center; }
+.record-empty { display: grid; justify-items: center; padding: 44px 16px; border: 2px dashed var(--record-border); border-radius: var(--r); background: color-mix(in srgb, var(--surface-2) 25%, transparent); text-align: center; }
 .record-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 14px; border: 1px solid var(--record-border); border-radius: var(--r); background: var(--surface); color: var(--muted); box-shadow: var(--shadow-sm); }
 .record-empty h2 { font-size: 16px; font-weight: 700; }
 .record-empty p { margin-top: 6px; color: var(--muted); }
 .record-empty button { margin-top: 24px; }
-.record-loading { color: var(--muted); }
+.record-skeleton { pointer-events: none; }
+.record-skeleton .record-cover { background: var(--surface-2); border-color: transparent; }
+.record-placeholder-title { --skeleton-width: min(100%, 164px); --skeleton-height: 17px; }
+.record-placeholder-chip { --skeleton-width: 52px; --skeleton-height: 19px; }
+.record-placeholder-date { --skeleton-width: 96px; margin-inline-start: auto; }
+.record-placeholder-action { width: 68px; height: 29px; border-radius: var(--r-sm); }
 
 @media (max-width: 639px) {
   .record-heading { padding: 14px; gap: 10px; }
@@ -160,5 +165,7 @@
   .record-time { margin-left: 0; }
   .record-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; border-top: 1px solid var(--record-border); padding-top: 8px; }
   .record-action-stack { display: flex; align-items: center; flex-wrap: wrap; justify-content: end; }
+  .record-placeholder-title { margin-inline-end: max(0px, 100% - 164px); }
+  .record-placeholder-date { margin-inline-start: 0; --skeleton-width: 70px; }
   .record-tmdb { min-height: 30px; }
 }

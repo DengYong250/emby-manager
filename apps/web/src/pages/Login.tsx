@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import { AccessFrame } from '../components/AccessFrame'
+import { announceSessionChange } from '../pageData'
 
 interface LoginResult {
   ok: boolean
@@ -40,6 +41,7 @@ export default function Login() {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       })
+      announceSessionChange()
       if (r.role === 'admin') nav('/admin', { replace: true })
       else nav('/overview', { replace: true })
     } catch (err) {

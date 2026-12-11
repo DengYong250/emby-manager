@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { db } from './db.js'
 import { config } from './config.js'
 
-export const COOKIE = 'ep_session'
+export const COOKIE = config.localPreview ? 'ep_preview_session' : 'ep_session'
 
 export interface SessionRow {
   id: string
@@ -12,9 +12,20 @@ export interface SessionRow {
   expires_at: string
 }
 
+// 只读预览仍使用原账号认证，仅登录会话存内存，不向项目数据库写入。
+const previewSessions = config.localPreview ? new Map<string, SessionRow>() : null
+
 export function createSession(role: 'admin' | 'member', userId: number | null, req: FastifyRequest): string {
   const id = randomBytes(32).toString('hex')
-  const expires = new Date(Date.now() + config.sessionDays * 86400_000).toISOString()
+  const now = Date.now()
+  const expires = new Date(now + config.sessionDays * 86400_000).toISOString()
+  if (previewSessions) {
+    for (const [key, session] of previewSessions) {
+      if (Date.parse(session.expires_at) <= now) previewSessions.delete(key)
+    }
+    previewSessions.set(id, { id, user_id: userId, role, expires_at: expires })
+    return id
+  }
   db.prepare('INSERT INTO sessions (id, user_id, role, expires_at, ip, ua) VALUES (?, ?, ?, ?, ?, ?)').run(
     id, userId, role, expires, req.ip, String(req.headers['user-agent'] || '').slice(0, 200),
   )
@@ -26,7 +37,7 @@ export function setSessionCookie(reply: FastifyReply, id: string) {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.cookieSecure,
+    secure: !config.localPreview && config.cookieSecure,
     maxAge: config.sessionDays * 86400,
   })
 }
@@ -34,18 +45,25 @@ export function setSessionCookie(reply: FastifyReply, id: string) {
 export function readSession(req: FastifyRequest): SessionRow | null {
   const id = req.cookies?.[COOKIE]
   if (!id) return null
-  const row = db.prepare('SELECT id, user_id, role, expires_at FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
+  const row = previewSessions
+    ? previewSessions.get(id)
+    : db.prepare('SELECT id, user_id, role, expires_at FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
   if (!row) return null
   if (new Date(row.expires_at).getTime() < Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
+    deleteSession(id)
     return null
   }
   return row
 }
 
+function deleteSession(id: string) {
+  if (previewSessions) previewSessions.delete(id)
+  else db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
+}
+
 export function destroySession(req: FastifyRequest, reply: FastifyReply) {
   const id = req.cookies?.[COOKIE]
-  if (id) db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
+  if (id) deleteSession(id)
   reply.clearCookie(COOKIE, { path: '/' })
 }
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type DashboardData, type WatchRow } from '../api'
+import type { DashboardData, WatchRow } from '../api'
 import { Icon } from '../components/Icon'
 import { measureEmbyLatency } from '../embyLatency'
+import { usePageData } from '../pageData'
 import './dashboard-playing.css'
 
 const libraryStats = [
@@ -11,46 +12,39 @@ const libraryStats = [
 ] as const
 
 export default function Dashboard({ base = '/api/admin', member = false }: { base?: string; member?: boolean }) {
-  const [data, setData] = useState<DashboardData | null>(null)
-  const [error, setError] = useState('')
-  const [refreshKey, setRefreshKey] = useState(0)
-  const [refreshing, setRefreshing] = useState(false)
+  const { data, error, fetching, loading, refresh } = usePageData<DashboardData>(base + '/dashboard', 20_000, 20_000)
   const [watchOpen, setWatchOpen] = useState(() => window.innerWidth >= 768)
+  const watching = data?.watching.length ?? 0
+  const watchingUsers = data?.sessions.watching ?? 0
+  const address = data?.embyPublicUrl || (member ? '' : data?.server?.embyUrl ?? '')
+  const header = (
+    <div className="page-head">
+      <h1>仪表盘</h1>
+      {data ? <p className="lede">{watchingUsers > 0 ? watchingUsers + ' 个人正在看片。' : '现在没有人看片。'}</p>
+        : loading && <div className="lede dashboard-lede" aria-hidden="true"><span className="skeleton skeleton-line" /></div>}
+    </div>
+  )
 
-  useEffect(() => {
-    let alive = true
-    function load() {
-      setRefreshing(true)
-      api<DashboardData>(base + '/dashboard')
-        .then((r) => { if (alive) { setData(r); setError('') } })
-        .catch((e) => { if (alive) setError(e.message || '加载失败') })
-        .finally(() => { if (alive) setRefreshing(false) })
-    }
-    load()
-    const t = setInterval(load, 20000)
-    return () => { alive = false; clearInterval(t) }
-  }, [base, refreshKey])
-
-  if (error && !data) return <div className="alert alert-error">{error}</div>
-  if (!data) return <p className="muted tiny">正在读取服务器状态…</p>
-
-  const address = data.embyPublicUrl || (member ? '' : data.server?.embyUrl ?? '')
+  if (!data && error) return <>
+    {header}
+    <div className="alert alert-error" role="alert">
+      {error} <button type="button" className="btn btn-ghost btn-sm" onClick={refresh}>重试</button>
+    </div>
+  </>
 
   return (
     <>
-      <div className="page-head">
-        <h1>仪表盘</h1>
-        <p className="lede">{data.sessions.watching > 0 ? data.sessions.watching + ' 个人正在看片。' : '现在没有人看片。'}</p>
-      </div>
+      {header}
+      {loading && <span className="sr-only" role="status">正在加载仪表盘</span>}
 
-      <dl className="media-stats" aria-label="影视统计">
+      <dl className="media-stats" aria-label="影视统计" aria-busy={loading}>
         {libraryStats.map(({ key, label, icon }) => (
           <div className="media-stat" key={key} data-kind={key}>
             <dt className="media-stat-heading">
               <span>{label}</span>
               <span className="media-stat-icon"><Icon name={icon} size={14} /></span>
             </dt>
-            <dd className="media-stat-value num">{data.library[key]}</dd>
+            <dd className="media-stat-value num">{data ? data.library[key] : <span className="skeleton skeleton-line media-stat-placeholder" aria-hidden="true" />}</dd>
           </div>
         ))}
       </dl>
@@ -60,17 +54,18 @@ export default function Dashboard({ base = '/api/admin', member = false }: { bas
           <h2>
             <button type="button" className="playing-toggle" aria-expanded={watchOpen}
               aria-controls="dashboard-playing" onClick={() => setWatchOpen((open) => !open)}>
-              <span className={'playing-dot' + (data.watching.length ? ' online' : '')} aria-hidden="true" />
+              <span className={'playing-dot' + (watching ? ' online' : '')} aria-hidden="true" />
               <span>正在观看</span>
-              <span className={'playing-count' + (data.watching.length ? ' online' : '')}>{data.watching.length} 人在线</span>
+              {data ? <span className={'playing-count' + (watching ? ' online' : '')}>{watching} 人在线</span>
+                : <span className="skeleton playing-count-placeholder" aria-hidden="true" />}
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d={watchOpen ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} />
               </svg>
             </button>
           </h2>
           <button type="button" className="playing-refresh" aria-label="刷新正在观看" title="刷新正在观看"
-            disabled={refreshing} onClick={() => { setRefreshing(true); setRefreshKey((key) => key + 1) }}>
-            <svg className={refreshing ? 'is-refreshing' : ''} viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            disabled={loading || fetching} onClick={refresh}>
+            <svg className={data && fetching ? 'is-refreshing' : ''} viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5" />
             </svg>
             <span>刷新</span>
@@ -78,24 +73,45 @@ export default function Dashboard({ base = '/api/admin', member = false }: { bas
         </div>
         {error && <p className="playing-error" role="status">刷新失败：{error}，请重试。</p>}
         <div id="dashboard-playing" hidden={!watchOpen}>
-          {data.watching.length === 0 ? (
+          {!data ? <PlayingSkeleton /> : watching === 0 ? (
             <p className="playing-empty">当前暂无用户正在观看</p>
           ) : (
-            <div className="playing-grid" aria-busy={refreshing}>
+            <div className="playing-grid" aria-busy={fetching}>
               {data.watching.map((w) => <Watch key={w.sessionId} w={w} member={member} />)}
             </div>
           )}
         </div>
       </section>
 
-      <ServerCard key={address} address={address} />
+      <ServerCard key={address} address={address} loading={loading} />
     </>
+  )
+}
+
+function PlayingSkeleton() {
+  return (
+    <div className="playing-grid playing-skeleton" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <div className="playing-card" key={i}>
+          <div className="playing-poster skeleton" />
+          <div className="playing-copy">
+            <span className="skeleton skeleton-line playing-user-placeholder" />
+            <span className="skeleton skeleton-line playing-title-placeholder" />
+            <div className="playing-progress"><div className="playing-progress-track skeleton" /></div>
+            <div className="playing-card-foot">
+              <span className="skeleton skeleton-line playing-mode-placeholder" />
+              <span className="skeleton skeleton-line playing-client-placeholder" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 
 type LatencyTest = { status: 'idle' | 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; message: string; timedOut: boolean }
 
-function ServerCard({ address }: { address: string }) {
+function ServerCard({ address, loading }: { address: string; loading: boolean }) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [test, setTest] = useState<LatencyTest>({ status: 'idle' })
   const pending = useRef<AbortController | null>(null)
@@ -146,7 +162,7 @@ function ServerCard({ address }: { address: string }) {
   const copied = copyState === 'copied'
 
   return (
-    <section className="section server-section" aria-label="服务器">
+    <section className="section server-section" aria-label="服务器" aria-busy={loading}>
       <div className="server-header">
         <h2><Icon name="server" size={16} />服务器</h2>
         <button type="button" className="server-test-button" disabled={!address || testing} aria-busy={testing}
@@ -157,7 +173,9 @@ function ServerCard({ address }: { address: string }) {
       <div className="server-address">
         <Icon name="film" size={16} className="server-address-icon" />
         <span className="server-address-label">视频</span>
-        <span className="server-address-value" title={address || undefined}>{address ? address.replace(/^https?:\/\//i, '').replace(/\/$/, '') : '暂未配置'}</span>
+        <span className="server-address-value" title={address || undefined}>{loading
+          ? <span className="skeleton skeleton-line server-address-placeholder" aria-hidden="true" />
+          : address ? address.replace(/^https?:\/\//i, '').replace(/\/$/, '') : '暂未配置'}</span>
         <div className="server-address-actions">
           <span className="server-latency num" role="status" data-tone={tone} title={failure?.message}>
             {testing ? <><span aria-hidden="true">...</span><span className="sr-only">正在测试延迟</span></>

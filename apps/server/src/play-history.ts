@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { audit, db, writeTransaction } from './db.js'
 import { emby } from './emby.js'
+import { mediaArtworkPath, tmdbProviderId } from './media-artwork.js'
+import { tmdbReady } from './tmdb.js'
 
 export interface PlayRow {
   id: number
@@ -64,13 +66,6 @@ function seasonNumber(row: RecordedItem, metadata: Map<string, HistoryMetadata>)
   return typeof season === 'number' && Number.isInteger(season) && season >= 0 ? season : null
 }
 
-function tmdbId(workId: string | null, metadata: Map<string, HistoryMetadata>): string | null {
-  const providers = workId ? metadata.get(workId)?.ProviderIds : undefined
-  const raw = Object.entries(providers || {}).find(([name]) => name.toLowerCase() === 'tmdb')?.[1]
-  const id = String(raw ?? '').trim()
-  return /^[1-9]\d{0,14}$/.test(id) ? id : null
-}
-
 type WatchStatus = 'done' | 'watching'
 export function saveWatchMark(owner: string, key: string, status: WatchStatus) {
   db.prepare(
@@ -117,9 +112,11 @@ export async function historyItems(rows: PlayRow[], viewers?: Map<string, string
     }
   }
 
+  const artworkEnabled = tmdbReady()
   return [...groups].map(([key, { row, plays }]) => {
     const showId = seriesId(row, metadata)
     const workId = row.item_type === 'Episode' ? showId : row.item_id
+    const tmdbId = tmdbProviderId(workId ? metadata.get(workId)?.ProviderIds : undefined)
     const ticks = row.item_id ? metadata.get(row.item_id)?.RunTimeTicks : undefined
     const runtimeSec = ticks ? Math.round(ticks / 10_000_000) : null
     const positionSec = row.position_sec || 0
@@ -136,8 +133,8 @@ export async function historyItems(rows: PlayRow[], viewers?: Map<string, string
       type: row.item_type,
       season: row.item_type === 'Episode' ? seasonNumber(row, metadata) : null,
       canGroupSeries: Boolean(showId),
-      poster: workId ? '/api/img/' + encodeURIComponent(workId) + '?h=200' : null,
-      tmdbId: tmdbId(workId, metadata),
+      poster: artworkEnabled ? mediaArtworkPath(row.item_type, tmdbId) : null,
+      tmdbId,
       plays,
       lastAt: row.started_at,
       positionSec,
