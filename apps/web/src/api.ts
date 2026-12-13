@@ -153,7 +153,7 @@ export interface LibraryItem {
   name: string
   type: string
   year: number | null
-  premiereDate?: string | null
+  addedAt: string | null
   rating: number | null
   runtimeMin: number | null
   poster: string | null

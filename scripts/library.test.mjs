@@ -12,7 +12,7 @@ const cookie = require('@fastify/cookie')
 const embyOrigin = 'http://library.invalid'
 const nativeFetch = globalThis.fetch
 const folders = [{ ItemId: 'films', Name: '电影库', CollectionType: 'movies' }, { ItemId: 'series', Name: '剧集库', CollectionType: 'tvshows' }]
-const film = { Id: 'movie1', Name: '流浪地球', Type: 'Movie', ProductionYear: 2019, PremiereDate: '2019-02-05T00:00:00Z', ImageTags: { Primary: 'art' }, ProviderIds: { Tmdb: '535167' } }
+const film = { Id: 'movie1', Name: '流浪地球', Type: 'Movie', ProductionYear: 2019, PremiereDate: '2019-02-05T00:00:00Z', DateCreated: '2026-12-12T09:30:00.0000000Z', ImageTags: { Primary: 'art' }, ProviderIds: { Tmdb: '535167' } }
 const series = { Id: 'series1', Name: '剧集样本', Type: 'Series', LocationType: 'Remote', ProviderIds: { TMDB: '123' } }
 const virtual = { ...film, Id: 'virtual1', Name: '虚拟电影', LocationType: 'Virtual' }
 let dataDir, db, app, setSetting
@@ -78,7 +78,7 @@ for (const role of ['member', 'admin']) {
     assert.equal(reply.statusCode, 200, reply.body)
     const body = reply.json()
     assert.deepEqual(body.items.map((item) => item.id), [film.Id, series.Id])
-    assert.equal(body.items[0].premiereDate, '2019-02-05')
+    assert.equal(body.items[0].addedAt, '2026-12-12')
     assert.equal(body.items[0].poster, '/api/img/movie1?h=320')
     assert.deepEqual(body.libraries.map((lib) => lib.id), ['films', 'series'])
     assert.equal(body.total, 2)

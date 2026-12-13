@@ -39,7 +39,7 @@ export const LibraryCard = memo(function LibraryCard({ item }: { item: LibraryIt
       <div className="library-copy">
         <h2 className="library-title" title={item.name}>{item.name}</h2>
         <p className="library-meta">
-          <span className="library-year"><Icon name="calendar" size={13} />{item.premiereDate ?? item.year ?? '—'}</span>
+          <span className="library-year"><Icon name="calendar" size={13} />{item.addedAt ?? item.year ?? '—'}</span>
           {item.rating !== null && item.rating > 0 && <span className="library-rating" aria-label={`评分 ${item.rating.toFixed(1)}`}>{item.rating.toFixed(1)} 分</span>}
         </p>
       </div>

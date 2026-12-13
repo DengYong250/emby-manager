@@ -19,11 +19,17 @@ interface EmbyItem {
   IsMissing?: boolean
   ProductionYear?: number
   PremiereDate?: string
+  DateCreated?: string
   RunTimeTicks?: number
   CommunityRating?: number
   ImageTags?: Record<string, string>
   ParentId?: string
   SeriesName?: string
+}
+
+/** Emby timestamps are ISO strings; the card only needs the calendar day. */
+function isoDay(value: string | undefined): string | null {
+  return /^\d{4}-\d{2}-\d{2}/.test(value ?? '') ? value!.slice(0, 10) : null
 }
 
 function movieKeyOf(it: EmbyItem): string | null {
@@ -318,7 +324,7 @@ export async function libraryRoutes(app: FastifyInstance) {
     const params = libraryParams(filter, types)
     params.set('StartIndex', String(start))
     params.set('Limit', String(limit))
-    params.set('Fields', 'ProductionYear,RunTimeTicks,CommunityRating,ProviderIds')
+    params.set('Fields', 'ProductionYear,PremiereDate,DateCreated,RunTimeTicks,CommunityRating,ProviderIds')
 
     let items: EmbyItem[] = []
     let total = 0
@@ -364,7 +370,8 @@ export async function libraryRoutes(app: FastifyInstance) {
           name: it.Name,
           type: it.Type,
           year: it.ProductionYear ?? null,
-          premiereDate: /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(it.PremiereDate ?? '') ? it.PremiereDate!.slice(0, 10) : null,
+          // Cards show when Emby added the title, not the theatrical release.
+          addedAt: isoDay(it.DateCreated),
           rating: it.CommunityRating ?? null,
           runtimeMin: ticksToMin(it.RunTimeTicks),
           poster: posterSource === 'tmdb'

@@ -11,7 +11,7 @@ FOLDERS = [dict(id='film', name='电影媒体库', type='movies'), dict(id='tv',
 PAGE_SIZE = 24
 NAMES = ['流浪地球', '漫长的季节', '回到未来', '时间的礼物', '海边电影院', '云中少女', '剧集续篇', '最后一场电影'] + [f'片库样例 {i}' for i in range(1, 46)]
 ITEMS = [
-    dict(id=f'media-{i}', name=name, year=2019, premiereDate='2019-02-05' if i == 0 else None,
+    dict(id=f'media-{i}', name=name, year=2019, addedAt='2026-12-12' if i == 0 else None,
          type='Series' if i in (1, 3, 6) else 'Movie', rating=8.4, runtimeMin=120,
          poster='/api/img/broken?h=320' if i == 1 else None if i == 2 else '/api/img/valid?h=320')
     for i, name in enumerate(NAMES)
@@ -130,7 +130,7 @@ async def main():
             await page.mouse.move(0, 0)
             await poster.evaluate('e => { window.firstLibraryPoster = e; }')
             await cards.nth(2).evaluate('e => { window.posterUpgradeCard = e; }')
-            await expect(cards.first.locator('.library-year')).to_have_text('2019-02-05')
+            await expect(cards.first.locator('.library-year')).to_have_text('2026-12-12')
             await expect(cards.get_by_text('已入库', exact=True)).to_have_count(0)
             await expect(cards.first.locator('.library-kind')).to_have_text('MOVIE')
             await expect(cards.nth(1).locator('.library-kind')).to_have_text('TV')
