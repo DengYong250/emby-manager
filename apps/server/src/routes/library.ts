@@ -34,6 +34,61 @@ function movieKeyOf(it: EmbyItem): string | null {
   return parseMovieKey(key) ? key : null
 }
 
+const libraryTypes = ['Movie', 'Series']
+type LibraryFilter = { library?: string; term?: string; tmdbId?: string }
+type ItemPage = { Items?: EmbyItem[]; TotalRecordCount?: number }
+type TitleCounts = { movies: number; series: number }
+
+function libraryParams({ library, term, tmdbId }: LibraryFilter, types = libraryTypes) {
+  const params = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: types.join(','), IsPlaceHolder: 'false' })
+  if (library) params.set('ParentId', library)
+  if (term) params.set('SearchTerm', term)
+  else {
+    params.set('SortBy', 'DateCreated')
+    params.set('SortOrder', 'Descending')
+  }
+  if (tmdbId) params.set('AnyProviderIdEquals', 'tmdb.' + tmdbId)
+  return params
+}
+
+// Keep the counts and the poster wall on the same title grouping, across raw Emby pages.
+// Multiple Emby versions of one work share the TMDB id, so prefer it over name/year.
+function titleKey(it: EmbyItem, types: string[], tmdbId?: string) {
+  if (!it.Id || !types.includes(it.Type) || it.LocationType === 'Virtual' || it.IsPlaceHolder || it.IsMissing) return null
+  const movieKey = movieKeyOf(it)
+  if (tmdbId && movieKey?.split(':')[1] !== tmdbId) return null
+  return movieKey ?? JSON.stringify([it.Type, it.Name, it.ProductionYear ?? null])
+}
+
+async function scanTitles(filter: LibraryFilter): Promise<TitleCounts> {
+  const params = libraryParams(filter)
+  const limit = 1000
+  params.set('Limit', String(limit))
+  params.set('EnableImages', 'false')
+  params.set('EnableUserData', 'false')
+  params.set('Fields', 'ProductionYear,ProviderIds')
+  const seen = new Set<string>()
+  const counts = { movies: 0, series: 0 }
+  let start = 0
+  let previousFirst: string | undefined
+  for (;;) {
+    params.set('StartIndex', String(start))
+    const { Items, TotalRecordCount } = await emby.get<ItemPage>('/emby/Items?' + params, 8000)
+    if (!Array.isArray(Items) || (previousFirst && Items[0]?.Id === previousFirst)) throw new Error('无法读取完整片库')
+    previousFirst = Items[0]?.Id
+    for (const it of Items) {
+      const key = titleKey(it, libraryTypes, filter.tmdbId)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      if (it.Type === 'Movie') counts.movies++
+      else counts.series++
+    }
+    start += Items.length
+    if (TotalRecordCount ? start >= TotalRecordCount : Items.length < limit) return counts
+    if (!Items.length) throw new Error('片库分页不完整')
+  }
+}
+
 // Only issue poster lookups for titles returned by Emby, not arbitrary TMDB IDs.
 const posterSigningKey = randomBytes(32)
 
@@ -137,19 +192,38 @@ function watchRow(s: EmbySession, seriesId: string | null, tmdbId: string | null
 }
 
 export async function libraryRoutes(app: FastifyInstance) {
+  // Both roles, the dashboard poll and type tabs share one scan per filter and Emby connection.
+  const titleCache = new Map<string, { expires: number; result: Promise<TitleCounts> }>()
+  function titleCounts(filter: LibraryFilter = {}) {
+    const key = JSON.stringify([emby.baseUrl, emby.apiKey, filter.library || '', filter.term || '', filter.tmdbId || ''])
+    const cached = titleCache.get(key)
+    if (cached && cached.expires > Date.now()) return cached.result
+    titleCache.delete(key)
+    if (titleCache.size >= 32) titleCache.delete(titleCache.keys().next().value!)
+    const entry = { expires: Infinity, result: scanTitles(filter) }
+    titleCache.set(key, entry)
+    entry.result.then(() => { entry.expires = Date.now() + 120_000 }, () => {
+      if (titleCache.get(key) === entry) titleCache.delete(key)
+    })
+    return entry.result
+  }
+
   // 成员概览只提供设置的展示地址，从不返回面板连接 Emby 的地址。
   const dashboard = (adminView: boolean) => async (_req: FastifyRequest, reply: FastifyReply) => {
     let info: { Version: string; ServerName: string; OperatingSystem: string; Id: string } | null = null
     let sessions: EmbySession[] = []
     let counts: Record<string, number> | null = null
+    let titles: TitleCounts | null = null
     let libs: Array<{ Name: string; ItemId: string; CollectionType?: string }> = []
     try {
-      const [i, s, c, l] = await Promise.allSettled([
+      const [i, s, c, l, t] = await Promise.allSettled([
         emby.systemInfo(),
         emby.sessions(),
         emby.get<Record<string, number>>('/emby/Items/Counts'),
         emby.libraries(),
+        titleCounts(),
       ])
+      if (t.status === 'fulfilled') titles = t.value
       if (i.status === 'fulfilled') info = i.value
       if (s.status === 'fulfilled') sessions = s.value
       if (c.status === 'fulfilled') counts = c.value
@@ -198,8 +272,8 @@ export async function libraryRoutes(app: FastifyInstance) {
       },
       library: {
         folders: libs.length,
-        movies: counts?.MovieCount ?? 0,
-        series: counts?.SeriesCount ?? 0,
+        movies: titles?.movies ?? null,
+        series: titles?.series ?? null,
         episodes: counts?.EpisodeCount ?? 0,
         boxSets: counts?.BoxSetCount ?? 0,
       },
@@ -240,35 +314,23 @@ export async function libraryRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: '该媒体库不存在，请重新选择' })
     }
 
-    const params = new URLSearchParams({
-      Recursive: 'true',
-      IncludeItemTypes: types.join(','),
-      IsPlaceHolder: 'false',
-      SortBy: 'DateCreated',
-      SortOrder: 'Descending',
-      StartIndex: String(start),
-      Limit: String(limit),
-      Fields: 'ProductionYear,RunTimeTicks,CommunityRating' + (posterSource === 'tmdb' || tmdbId ? ',ProviderIds' : ''),
-    })
-    if (q.library) params.set('ParentId', q.library)
-    if (term) {
-      params.delete('SortBy')
-      params.delete('SortOrder')
-      params.set('SearchTerm', term)
-    }
-    if (tmdbId) params.set('AnyProviderIdEquals', 'tmdb.' + tmdbId)
+    const filter = { library: q.library, term, tmdbId }
+    const params = libraryParams(filter, types)
+    params.set('StartIndex', String(start))
+    params.set('Limit', String(limit))
+    params.set('Fields', 'ProductionYear,RunTimeTicks,CommunityRating,ProviderIds')
 
     let items: EmbyItem[] = []
     let total = 0
     try {
-      const res = await emby.get<{ Items?: EmbyItem[]; TotalRecordCount?: number }>('/emby/Items?' + params.toString())
+      const res = await emby.get<ItemPage>('/emby/Items?' + params.toString())
       items = res.Items || []
       total = res.TotalRecordCount ?? 0
     } catch {
       return reply.code(502).send({ error: '读取媒体列表失败' })
     }
 
-    // 同名同年版本归为一部，优先保留当前海报源能取到图片的版本。
+    // 同一部影片的多个版本归为一部，优先保留当前海报源能取到图片的版本。
     const priority = (it: EmbyItem) =>
       (posterSource === 'tmdb' && movieKeyOf(it) ? 4 : 0) +
       (posterSource === 'emby' && it.ImageTags?.Primary ? 4 : 0) +
@@ -276,19 +338,23 @@ export async function libraryRoutes(app: FastifyInstance) {
     const fetched = items.length
     const unique = new Map<string, EmbyItem>()
     for (const it of items) {
-      if (!it.Id || !types.includes(it.Type) || it.LocationType === 'Virtual' || it.IsPlaceHolder || it.IsMissing) continue
-      if (tmdbId && movieKeyOf(it)?.split(':')[1] !== tmdbId) continue
-      const key = JSON.stringify([it.Type, it.Name, it.ProductionYear ?? null])
+      const key = titleKey(it, types, tmdbId)
+      if (!key) continue
       const previous = unique.get(key)
       if (!previous || priority(it) > priority(previous)) unique.set(key, it)
     }
     // Advance by Emby's raw offsets, even if a page contained versions or placeholders.
     const hasMore = fetched > 0 && (total > 0 ? start + fetched < total : fetched === limit)
+    let titleTotal: number | null = unique.size
+    if (start > 0 || hasMore) {
+      const counts = await titleCounts(filter).catch(() => null)
+      titleTotal = !counts ? null : kind === 'movie' ? counts.movies : kind === 'series' ? counts.series : counts.movies + counts.series
+    }
     return {
       libraries,
       posterSource,
       tmdbConfigured,
-      total: hasMore ? Math.max(total, start + fetched) : start + unique.size,
+      total: titleTotal,
       hasMore,
       nextStart: start + fetched,
       items: [...unique.values()].slice(0, limit).map((it) => {

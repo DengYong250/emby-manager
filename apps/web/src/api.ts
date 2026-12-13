@@ -130,7 +130,7 @@ export interface DashboardData {
   watching: WatchRow[]
   pending: PendingItem[]
   sessions: { total: number; watching: number; paused: number; transcoding: number }
-  library: { folders: number; movies: number; series: number; episodes: number; boxSets: number }
+  library: { folders: number; movies: number | null; series: number | null; episodes: number; boxSets: number }
   panel: { members: number; pendingRequests: number }
 }
 
@@ -163,7 +163,7 @@ export interface LibraryData {
   libraries: LibraryFolder[]
   posterSource: LibraryPosterSource
   tmdbConfigured: boolean
-  total: number
+  total: number | null
   hasMore: boolean
   nextStart: number
   items: LibraryItem[]

@@ -7,7 +7,14 @@
   display: grid; gap: 12px; padding: 14px; border: 1px solid var(--library-border);
   border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm);
 }
-.library-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.library-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+/* Count shares the .tag pill used by other badges, so it reads as part of the toolbar. */
+.library-count {
+  flex: none; height: auto; min-height: 26px; padding-inline: 9px;
+  border: 1px solid var(--library-border); background: var(--surface-2);
+  font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.library-count:empty { display: none; }
 .library-folder { --picker-border: var(--library-border); max-width: min(192px, 100%); margin-inline-start: auto; }
 .library-search {
   display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 40px; padding: 3px 4px;
@@ -40,16 +47,12 @@
 .library-feedback { margin-top: 12px; overflow-wrap: anywhere; }
 .library-feedback .btn { margin-left: 8px; }
 .library-notice { border: 1px solid var(--line); color: var(--muted); }
-.library-summary {
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-  gap: 4px 10px; min-height: 18px; margin: 10px 0 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
-}
-.library-source { font-size: 11px; }
+.library-grid, .library-empty { margin-top: 12px; }
 .library-empty { border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
 .library-end { display: grid; place-items: center; min-height: 36px; padding: 8px 0; color: var(--muted); font-size: 12px; }
 .library-end-error { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; text-align: center; overflow-wrap: anywhere; }
 
-.library-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.library-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .library-card {
   min-width: 0; overflow: hidden; border: 1px solid var(--library-border); border-radius: 12px;
   background: var(--surface); transition: border-color .18s, box-shadow .18s;
@@ -78,6 +81,7 @@
   margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums;
 }
 .library-year { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.library-date-short { display: none; }
 .library-year svg { opacity: .72; }
 .library-rating {
   padding: 0 5px; border: 1px solid var(--library-border); border-radius: 4px; background: var(--paper);
@@ -85,20 +89,28 @@
 }
 .library-line { width: 78%; height: 12px; border-radius: 4px; background: var(--surface-2); }
 .library-line-short { width: 42%; margin-top: 7px; }
-.library-summary-count { width: 92px; }
-.library-summary-source { width: 52px; }
 .library-card-placeholder { pointer-events: none; }
 @media (hover: hover) {
   .library-card:not(.library-card-placeholder):hover { border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); box-shadow: var(--shadow-sm); }
 }
 @media (max-width: 639px) {
   .library-tools { padding: 12px; }
-  .library-controls { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+  .library-controls { gap: 8px; }
   .library-kinds { --segment-height: 32px; --segment-padding: 3px 5px; --segment-gap: 4px; --segment-icon-size: 12px; }
-  .library-folder { justify-self: end; max-width: 100%; margin-inline-start: 0; }
+  .library-folder { max-width: 100%; }
   .library-search-entry input { font-size: 16px; }
   .library-search { min-height: 44px; }
   .library-search-submit { min-height: 36px; padding-inline: 7px; }
+  /* Phones keep two poster columns with a slightly tighter card than desktop. */
+  .library-grid { grid-template-columns: repeat(2, minmax(0, 172px)); justify-content: center; }
+  .library-card { border-radius: 10px; }
+  .library-copy { min-height: 48px; padding: 7px 8px 8px; }
+  .library-title { font-size: 13px; line-height: 17px; }
+  .library-meta { margin-top: 4px; font-size: 10.5px; line-height: 15px; gap: 2px 4px; }
+  .library-year { gap: 3px; }
+  .library-year svg { width: 12px; height: 12px; }
+  .library-kind { inset: 5px auto auto 5px; min-height: 16px; padding: 0 4px; border-radius: 3px; font-size: 9px; line-height: 12px; }
+  .library-rating { padding: 0 4px; font-size: 9.5px; line-height: 14px; }
 }
 @media (min-width: 640px) {
   .library-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

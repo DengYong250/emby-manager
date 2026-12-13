@@ -90,6 +90,17 @@ for (const role of ['member', 'admin']) {
   })
 }
 
+test('multiple versions of one film count once in the library and in dashboard stats', async () => {
+  const renamed = { ...film, Id: 'movie1-edition', Name: '流浪地球 导演剪辑版', ImageTags: {} }
+  results = { Items: [film, renamed, series], TotalRecordCount: 3 }
+  const library = (await get('member')).json()
+  assert.equal(library.total, 2)
+  assert.deepEqual(library.items.map((item) => item.id), [film.Id, series.Id])
+  const dashboard = (await app.inject({ url: '/api/dashboard', headers: { cookie: 'ep_session=member-test' } })).json()
+  assert.equal(dashboard.library.movies, 1)
+  assert.equal(dashboard.library.series, 1)
+})
+
 test('folder/type/title filters are handled by Emby before paging', async () => {
   results = { Items: [film, series], TotalRecordCount: 100 }
   const response = await get('admin', 'library=films&kind=movie&start=24&limit=12&q=' + encodeURIComponent('流浪'))

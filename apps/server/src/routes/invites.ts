@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { db, audit } from '../db.js'
@@ -33,6 +33,17 @@ export function inviteState(row: InviteRow): 'available' | 'used_up' | 'expired'
   return 'available'
 }
 
+// The invite link follows the address the admin used to open the panel (host +
+// proxy protocol header), so LAN IPs and reverse-proxy domains work without
+// editing PANEL_PUBLIC_URL.
+function requestOrigin(req: FastifyRequest): string {
+  const first = (value: string | string[] | undefined) => String(value ?? '').split(',')[0].trim()
+  const host = first(req.headers['x-forwarded-host']) || first(req.headers.host)
+  if (!host) return config.publicUrl
+  const proto = first(req.headers['x-forwarded-proto']) || req.protocol || 'http'
+  return proto + '://' + host
+}
+
 const createBody = z.object({
   note: z.string().trim().max(120).optional(),
   maxUses: z.number().int().min(1).max(50).default(1),
@@ -40,12 +51,13 @@ const createBody = z.object({
 })
 
 export async function inviteRoutes(app: FastifyInstance) {
-  app.get('/api/admin/invites', { preHandler: requireAdmin }, async () => {
+  app.get('/api/admin/invites', { preHandler: requireAdmin }, async (req) => {
+    const origin = requestOrigin(req)
     const rows = db.prepare('SELECT * FROM invites ORDER BY id DESC LIMIT 200').all() as unknown as InviteRow[]
     return rows.map((r) => ({
       ...r,
       state: inviteState(r),
-      url: config.publicUrl + '/join/' + r.code,
+      url: origin + '/join/' + r.code,
     }))
   })
 
@@ -63,7 +75,7 @@ export async function inviteRoutes(app: FastifyInstance) {
     db.prepare('INSERT INTO invites (code, max_uses, expires_at, note) VALUES (?, ?, ?, ?)').run(code, maxUses, expiresAt, note || null)
     audit('admin', 'invite.create', code, { maxUses, expiresInDays })
     const row = db.prepare('SELECT * FROM invites WHERE code = ?').get(code) as unknown as InviteRow
-    return { ...row, state: inviteState(row), url: config.publicUrl + '/join/' + row.code }
+    return { ...row, state: inviteState(row), url: requestOrigin(req) + '/join/' + row.code }
   })
 
   app.post('/api/admin/invites/:id/revoke', { preHandler: requireAdmin }, async (req, reply) => {

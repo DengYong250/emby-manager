@@ -15,6 +15,13 @@ const STATE_LABEL: Record<string, [string, string]> = {
 
 type CopyTarget = 'code' | 'link'
 
+// Copy the address this admin is actually using, so LAN IPs and proxy domains
+// produce a working link without configuring the panel URL.
+function inviteLink(invite: Invite): string {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  return /^https?:\/\//.test(origin) ? origin + '/join/' + encodeURIComponent(invite.code) : invite.url
+}
+
 function InviteSkeletonRows() {
   return Array.from({ length: 3 }, (_, index) => (
     <tr key={index}>
@@ -93,7 +100,7 @@ export default function Invites() {
   }
 
   async function copy(r: Invite, target: CopyTarget) {
-    const ok = await copyText(target === 'code' ? r.code : r.url)
+    const ok = await copyText(target === 'code' ? r.code : inviteLink(r))
     setCopyResult({ id: r.id, target, ok })
   }
 

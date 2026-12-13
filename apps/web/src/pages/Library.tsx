@@ -71,7 +71,7 @@ function useLibraryPagination(path: string, first: LibraryData | undefined, bloc
         return
       }
       setPages({ source, busy: false, error: '', data: {
-        ...page, hasMore: page.hasMore && page.nextStart > start, items: merge(data.items, page.items),
+        ...page, total: first.total ?? page.total, hasMore: page.hasMore && page.nextStart > start, items: merge(data.items, page.items),
       } })
     } catch (e) {
       if (controller.signal.aborted) return
@@ -128,6 +128,8 @@ export default function Library({ base = '/api/admin' }: { base?: string }) {
   const libraries = data?.libraries ?? knownLibraries
   const folders = [{ value: '', label: '全部媒体库' }, ...libraries.map((library) => ({ value: library.id, label: library.name }))]
   const items = data?.items ?? []
+  // One number per work: versions of the same film are grouped by the server.
+  const count = data ? data.total ?? (data.hasMore ? null : items.length) : null
 
   // Pausing while typing and pressing Enter use the same Emby-only search.
   useEffect(() => {
@@ -160,6 +162,9 @@ export default function Library({ base = '/api/admin' }: { base?: string }) {
               </button>
             ))}
           </div>
+          <span className="tag library-count num" role="status">
+            {loading ? <span className="sr-only">正在加载片库</span> : count !== null && <>{count} 部</>}
+          </span>
           <SelectPicker className="library-folder" label="选择媒体库" value={lib} options={folders} align="end"
             leading={<Icon name="library" size={14} />}
             onChange={setLib} />
@@ -189,17 +194,6 @@ export default function Library({ base = '/api/admin' }: { base?: string }) {
       {admin && data?.posterSource === 'tmdb' && !data.tmdbConfigured && (
         <p className="library-feedback alert library-notice">请在设置页填写 TMDB 凭据，配置前片库只显示占位图。</p>
       )}
-      <div className="library-summary">
-        {loading ? <>
-          <span className="sr-only" role="status">正在加载片库</span>
-          <span className="library-line library-summary-count" aria-hidden="true" />
-          <span className="library-line library-summary-source" aria-hidden="true" />
-        </> : <>
-          <span role="status">{error && !items.length ? '暂时无法读取片库' :
-            <>{query ? '搜索结果' : '影片'} · {data?.hasMore ? '已显示 ' : ''}{items.length} 部</>}</span>
-          {data && <span className="library-source">{data.posterSource === 'tmdb' ? 'TMDB' : 'Emby'} 海报</span>}
-        </>}
-      </div>
 
       {loading ? (
         <div className="library-grid library-loading" aria-hidden="true"><LibrarySkeletonCards count={12} /></div>

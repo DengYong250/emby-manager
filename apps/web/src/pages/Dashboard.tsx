@@ -44,7 +44,7 @@ export default function Dashboard({ base = '/api/admin', member = false }: { bas
               <span>{label}</span>
               <span className="media-stat-icon"><Icon name={icon} size={14} /></span>
             </dt>
-            <dd className="media-stat-value num">{data ? data.library[key] : <span className="skeleton skeleton-line media-stat-placeholder" aria-hidden="true" />}</dd>
+            <dd className="media-stat-value num">{data ? data.library[key] ?? '—' : <span className="skeleton skeleton-line media-stat-placeholder" aria-hidden="true" />}</dd>
           </div>
         ))}
       </dl>
