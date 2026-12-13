@@ -169,7 +169,9 @@ emby-panel.example.com {
 POST http://<面板地址>:8989/api/emby/webhook?key=<token>
 ```
 
-配置位置是 Emby 控制台 → **通知** → 添加通知 → **Webhooks**：URL 填上面这行，内容类型选 `application/json`，事件勾选「播放-开始」和「播放-停止」。Webhooks 属于 Emby Premiere 功能，没订阅、没装插件时「添加通知」里不会出现 Webhooks 选项。
+配置位置是 Emby 控制台 → **通知** → 添加通知 → **Webhooks**：URL 填上面这行，内容类型选 `application/json`，事件勾选播放开始、暂停、恢复和停止。Webhooks 属于 Emby Premiere 功能，没订阅、没装插件时「添加通知」里不会出现 Webhooks 选项。
+
+在「设置 → Emby Webhook」点击「验证连接」，看到倒计时后，60 秒内在 Emby 中发送测试通知。窗口分别检查面板访问 Emby API 和测试通知回传，普通播放不会触发验证成功。只读预览不接收推送。验证成功后仍需勾选播放事件。仪表盘收到播放状态变化时会重新读取会话，每 20 秒定时校准；播放进度在两次同步之间按正常速度估算。
 
 管理员可在「设置 → Emby Webhook」复制完整地址。token 第一次读取时自动生成并存入 `panel.db`。请确认 Emby 服务器能访问该地址，尤其是跨设备或 Docker 部署时。
 
@@ -268,6 +270,8 @@ Dockerfile               前端构建 → Rust 构建 → scratch 运行镜像
 | POST | `/admin/users/:id/disabled` · `/password` · `/expires` | 停用启用 / 改密 / 设到期 |
 | DELETE | `/admin/users/:id` | 删除账号 |
 | GET | `/admin/plays` | 全部观影记录 + 近 7 天统计 |
+| GET | `/admin/webhook/test` | 管理员等待新的测试通知 |
+| GET | `/playback/changes` | 登录用户等待播放状态变化 |
 | GET | `/admin/webhook` | 可选：Webhook 相对地址与 token（设置页使用） |
 | POST | `/emby/webhook?key=` | 可选：接收 Emby Webhooks 事件（公开，校验 token） |
 | GET | `/me/plays` · POST `/me/plays/mark` | 自己的记录 / 手动标记已看 |

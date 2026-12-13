@@ -15,6 +15,8 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/emby/webhook", post(webhook))
         .route("/api/admin/webhook", get(webhook_info))
+        .route("/api/admin/webhook/test", get(test_receipt))
+        .route("/api/playback/changes", get(playback_changes))
         .route("/api/admin/plays", get(admin_plays))
         .route("/api/me/plays", get(my_plays))
         .route("/api/admin/plays/action", post(admin_action))
@@ -74,6 +76,49 @@ async fn webhook_info(State(s): State<App>, h: HeaderMap) -> Api {
     Ok(Json(
         json!({"url":format!("/api/emby/webhook?key={t}"),"token":t}),
     ))
+}
+
+// Only signal a change. Session details still come from the authorized dashboard.
+use tokio::sync::watch;
+static PLAYBACK: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
+static TEST_RECEIPT: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
+
+async fn changes(signal: &watch::Sender<u64>, q: &Params) -> Api {
+    let mut rx = signal.subscribe();
+    let current = *rx.borrow_and_update();
+    if q.get("since").is_some_and(|s| *s == current.to_string()) {
+        let _ = tokio::time::timeout(Duration::from_secs(20), rx.changed()).await;
+    }
+    let revision = rx.borrow().to_string();
+    Ok(Json(json!({"revision":revision})))
+}
+
+async fn playback_changes(State(s): State<App>, h: HeaderMap, Query(q): Query<Params>) -> Api {
+    s.member(&h).await?;
+    changes(&PLAYBACK, &q).await
+}
+
+async fn test_receipt(State(s): State<App>, h: HeaderMap, Query(q): Query<Params>) -> Api {
+    s.admin(&h).await?;
+    if s.preview {
+        return Err(err(405, "只读预览不接收 Webhook，请在正式面板验证。"));
+    }
+    changes(&TEST_RECEIPT, &q).await
+}
+
+fn is_test(event: &str, body: &Value) -> bool {
+    matches!(
+        event.rsplit('.').next(),
+        Some("test" | "notificationtest" | "testnotification" | "testmessage")
+    ) || (matches!(event, "" | "system.notification" | "notification")
+        && ["Title", "Name", "Description", "Message"]
+            .iter()
+            .any(|key| {
+                let msg = body[*key].as_str().unwrap_or_default().to_lowercase();
+                msg.contains("test notification")
+                    || msg.contains("测试通知")
+                    || msg.contains("test message")
+            }))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -146,9 +191,12 @@ async fn webhook(
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
-    let b: Value = if content_type.starts_with("multipart/form-data")
-        || content_type.starts_with("application/x-www-form-urlencoded")
-    {
+    let b: Value = if content_type.starts_with("application/x-www-form-urlencoded") {
+        url::form_urlencoded::parse(&body)
+            .find(|(k, _)| k.eq_ignore_ascii_case("data"))
+            .and_then(|(_, v)| serde_json::from_str(&v).ok())
+            .unwrap_or_default()
+    } else if content_type.starts_with("multipart/form-data") {
         let text = String::from_utf8_lossy(&body);
         let raw = text
             .find('{')
@@ -162,7 +210,22 @@ async fn webhook(
         serde_json::from_slice(&body)?
     };
     let ev = b["Event"].as_str().unwrap_or_default().to_lowercase();
-    let event = if ev.contains("start") || ev.contains("unpause") {
+    if is_test(&ev, &b) {
+        TEST_RECEIPT.send_replace(rand::random());
+        return Ok(Json(json!({"ok":true,"event":ev,"record":null})));
+    }
+    if matches!(
+        ev.as_str(),
+        "playback.start"
+            | "playback.stop"
+            | "playback.pause"
+            | "playback.unpause"
+            | "playback.resume"
+            | "playback.end"
+    ) {
+        PLAYBACK.send_modify(|revision| *revision = revision.wrapping_add(1));
+    }
+    let event = if ev.contains("start") || ev.contains("unpause") || ev == "playback.resume" {
         Some(Event::Start)
     } else if ev.contains("stop") || ev.contains("end") {
         Some(Event::Stop)

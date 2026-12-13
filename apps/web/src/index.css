@@ -507,6 +507,12 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .settings-form .alert { overflow-wrap: anywhere; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
 .form-note { margin-top: 10px; font-size: 12px; color: var(--muted-2); }
+.webhook-test { margin: auto; color: inherit; max-width: calc(100vw - 32px); padding: 22px; }
+.webhook-test::backdrop { background: rgb(0 0 0 / 42%); }
+.webhook-test > p { margin: 10px 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.webhook-test dl { margin: 16px 0; font-size: 13px; }
+.webhook-test dl div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.webhook-test dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 #settings-webhook, .settings-summary { grid-column: 1 / -1; }
 .webhook-url { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
 .webhook-fields { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0; font-size: 13px; }

@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, type DisplaySettings } from '../api'
+import WebhookTest from '../components/WebhookTest'
 import { copyText } from '../clipboard'
 import { Icon } from '../components/Icon'
 import { SegmentIcon } from '../components/SegmentIcon'
@@ -319,6 +320,7 @@ function AccountSettings({ username, update }: { username: string; update: Updat
 }
 
 function WebhookSettings({ panelUrl }: { panelUrl: string }) {
+  const [testing, setTesting] = useState(false)
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback>(null)
@@ -344,7 +346,8 @@ function WebhookSettings({ panelUrl }: { panelUrl: string }) {
   }
 
   return (
-    <SettingsCard {...CARDS.webhook}>
+    <SettingsCard {...CARDS.webhook} meta={<button type="button" className="btn btn-ghost btn-sm" onClick={() => setTesting(true)}>验证连接</button>}>
+      {testing && <WebhookTest close={() => setTesting(false)} />}
       <div className="settings-form">
         <div className="webhook-url">
           <label className="field">URL
@@ -359,7 +362,7 @@ function WebhookSettings({ panelUrl }: { panelUrl: string }) {
           <div><dt>名称（自定义）</dt><dd>面板观影记录</dd></div>
           <div><dt>请求方式</dt><dd>POST</dd></div>
           <div><dt>内容类型</dt><dd>application/json</dd></div>
-          <div><dt>勾选事件</dt><dd>播放开始、播放停止</dd></div>
+          <div><dt>勾选事件</dt><dd>播放开始、暂停、恢复、停止</dd></div>
         </dl>
         <p className="settings-hint">找不到 Webhooks？请确认已开通 Emby Premiere 并安装 Webhooks 插件。未配置时，面板仍会每 60 秒同步一次播放记录。</p>
       </div>

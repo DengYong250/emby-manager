@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DashboardData, WatchRow } from '../api'
+import { api, type DashboardData, type WatchRow } from '../api'
 import { Icon } from '../components/Icon'
 import { measureEmbyLatency } from '../embyLatency'
-import { usePageData } from '../pageData'
+import { usePageData, usePageDataCache } from '../pageData'
 import './dashboard-playing.css'
 
 const libraryStats = [
@@ -11,8 +11,49 @@ const libraryStats = [
   { key: 'episodes', label: '集数', icon: 'stack' },
 ] as const
 
+function usePlaybackChanges(path: string) {
+  const cache = usePageDataCache()
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    let retry: number | undefined
+    let delay = 1000
+    let revision: string | undefined
+
+    async function poll() {
+      while (!signal.aborted) {
+        try {
+          const query = revision === undefined ? '' : '?since=' + encodeURIComponent(revision)
+          const result = await api<{ revision: string }>('/api/playback/changes' + query, { signal, cache: 'no-store' })
+          if (signal.aborted) return
+          if (!result?.revision || typeof result.revision !== 'string') throw new Error('无效的播放版本')
+          if (revision !== undefined && result.revision !== revision) {
+            // Poll from this revision after the reload so changes during it coalesce.
+            await cache.invalidate(path)
+          }
+          revision = result.revision
+          delay = 1000
+        } catch {
+          if (signal.aborted) return
+          retry = window.setTimeout(poll, delay)
+          delay = Math.min(delay * 2, 20_000)
+          return
+        }
+      }
+    }
+
+    void poll()
+    return () => {
+      controller.abort()
+      window.clearTimeout(retry)
+    }
+  }, [cache, path])
+}
+
 export default function Dashboard({ base = '/api/admin', member = false }: { base?: string; member?: boolean }) {
-  const { data, error, fetching, loading, refresh } = usePageData<DashboardData>(base + '/dashboard', 20_000, 20_000)
+  const path = base + '/dashboard'
+  const { data, error, fetching, loading, refresh } = usePageData<DashboardData>(path, 20_000, 20_000)
+  usePlaybackChanges(path)
   const [watchOpen, setWatchOpen] = useState(() => window.innerWidth >= 768)
   const watching = data?.watching.length ?? 0
   const watchingUsers = data?.sessions.watching ?? 0
@@ -77,7 +118,7 @@ export default function Dashboard({ base = '/api/admin', member = false }: { bas
             <p className="playing-empty">当前暂无用户正在观看</p>
           ) : (
             <div className="playing-grid" aria-busy={fetching}>
-              {data.watching.map((w) => <Watch key={w.sessionId} w={w} member={member} />)}
+              <WatchList rows={data.watching} member={member} />
             </div>
           )}
         </div>
@@ -194,13 +235,31 @@ function ServerCard({ address, loading }: { address: string; loading: boolean })
   )
 }
 
-function Watch({ w, member }: { w: WatchRow; member?: boolean }) {
+function WatchList({ rows, member }: { rows: WatchRow[]; member: boolean }) {
+  const [tick, setTick] = useState({ rows, seconds: 0 })
+  useEffect(() => {
+    if (rows.every((w) => w.paused)) return
+    const start = performance.now()
+    const timer = window.setInterval(() => {
+      setTick({ rows, seconds: Math.floor((performance.now() - start) / 1000) })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [rows])
+
+  const elapsed = tick.rows === rows ? tick.seconds : 0
+  return rows.map((w) => <Watch key={w.sessionId} w={w} member={member} elapsed={w.paused ? 0 : elapsed} />)
+}
+
+function Watch({ w, member, elapsed }: { w: WatchRow; member: boolean; elapsed: number }) {
   const [posterFailed, setPosterFailed] = useState(false)
   useEffect(() => { setPosterFailed(false) }, [w.poster])
   const title = w.series || w.title || '未知影片'
   const episode = w.series && (w.season != null || w.episode != null)
     ? `S${w.season ?? 0}E${w.episode ?? 0}` : ''
-  const percent = w.percent != null && Number.isFinite(w.percent) ? Math.max(0, Math.min(100, w.percent)) : null
+  const runtime = w.runtimeSec && w.runtimeSec > 0 ? w.runtimeSec : null
+  const position = Math.min(runtime ?? Infinity, Math.max(0, w.positionSec || 0) + elapsed)
+  const percent = runtime ? position / runtime * 100
+    : w.percent != null && Number.isFinite(w.percent) ? Math.max(0, Math.min(100, w.percent)) : null
   const player = w.client || w.device || '未知播放器'
   const mode = w.mode === '直连' ? null : w.mode
   const tv = Boolean(w.series) || w.type === 'Episode' || w.type === 'Series'
@@ -226,7 +285,7 @@ function Watch({ w, member }: { w: WatchRow; member?: boolean }) {
           {percent !== null && <div className="playing-progress-track" role="progressbar" aria-label="播放进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
             <span style={{ width: percent + '%' }} />
           </div>}
-          <span className="playing-time num">{w.runtimeSec ? clock(w.positionSec) + ' / ' + clock(w.runtimeSec) : percent !== null ? percent + '%' : clock(w.positionSec)}</span>
+          <span className="playing-time num">{runtime ? clock(position) + ' / ' + clock(runtime) : percent !== null ? percent + '%' : clock(position)}</span>
         </div>
         <div className="playing-card-foot">
           <span className="playing-mode" title={mode || undefined}>
