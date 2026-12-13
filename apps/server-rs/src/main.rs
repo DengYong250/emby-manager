@@ -206,7 +206,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(config("LOG_LEVEL", "info"))
         .init();
     let preview = std::env::args().any(|a| a == "--local-preview");
-    let data = std::path::PathBuf::from(config("DATA_DIR", "data"));
+    let default_data = if std::path::Path::new("apps/server-rs/Cargo.toml").is_file()
+        && !std::path::Path::new("data/panel.db").is_file()
+    {
+        "apps/server/data"
+    } else {
+        "data"
+    };
+    let data = std::path::PathBuf::from(config("DATA_DIR", default_data));
     let host = if preview {
         "127.0.0.1".into()
     } else {

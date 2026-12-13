@@ -233,9 +233,9 @@ function Watch({ w, member }: { w: WatchRow; member?: boolean }) {
             <Icon name={tv ? 'tv' : 'film'} size={12} className="playing-media-icon" />
             {mode && <span>{mode}</span>}
           </span>
+          {!member && w.remote && <span className="playing-remote num" title={w.remote}>{w.remote}</span>}
           <span className="playing-client" title={[w.client, w.device].filter(Boolean).join(' / ')}>{player}</span>
         </div>
-        {!member && w.remote && <p className="playing-remote" title={w.remote}>{w.remote}</p>}
       </div>
     </article>
   )

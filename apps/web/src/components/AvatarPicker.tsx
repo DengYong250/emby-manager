@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { AVATAR_COLLECTIONS } from '../../../server/src/avatar-presets'
+import { AVATAR_COLLECTIONS } from '../avatar-presets'
 import { api, ApiError, type ProfileAvatar } from '../api'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'

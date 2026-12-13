@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# 构建前端（esbuild 直接打包，不依赖 vite/rollup 的进程派生）与后端（tsc）
+# 打包前端供 Rust 服务嵌入
 set -e
 cd "$(dirname "$0")/.."
 
@@ -19,9 +19,9 @@ cp -R apps/web/public/. apps/web/dist/
 if [ "${1:-}" = "--web-only" ]; then exit 0; fi
 
 echo "[2/3] 编译后端"
-node node_modules/typescript/bin/tsc -p apps/server
+cargo build --locked --release --manifest-path apps/server-rs/Cargo.toml
 
 echo "[3/3] 完成"
 ls -la apps/web/dist
 echo "---"
-echo "启动: node apps/server/dist/index.js"
+echo "启动: npm start"

@@ -1,6 +1,6 @@
 # Emby 管理面板
 
-[使用 Rust 版服务、验证迁移和回退](apps/server-rs/README.md) · 原 Node.js 服务仍可运行。
+Node.js 后端已退役，项目只保留 [Rust 后端](apps/server-rs/README.md)。原有数据目录 `apps/server/data` 保持不变。
 
 [![CI](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml)
 [![Docker 镜像](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml)
@@ -82,28 +82,27 @@ docker buildx imagetools inspect ghcr.io/dengyong250/emby-manager:latest
 本机自己打多架构（多架构必须 push 到 registry，`--load` 只支持单架构）：
 
 ```bash
-docker buildx build -f Dockerfile.rust --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
+docker buildx build --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
 ```
-
-> 官方 `node:24-alpine` 只提供 `amd64` / `arm64` / `s390x`，没有 32 位 `linux/arm/v7`（老树莓派/32 位 ARM NAS 装不了），别往 `platforms` 里加。
-> 需要 32 位 ARM 就得换基础镜像自己编译 Node。
 
 ## 本机开发
 
+准备稳定版 Rust、C 编译器、Node.js 24 和 `sh`。在仓库根目录安装依赖，再同时启动 Rust 后端和 Vite 开发服务器。
+
 ```bash
-npm install --ignore-scripts
-sh scripts/build.sh       # 前端 esbuild 打包 + 后端 tsc 编译
-node apps/server/dist/index.js
+npm ci
+npm run dev
 ```
 
-用以上方式运行时，修改代码后要重新构建并重启正在运行的 Node 服务。仅重新构建不会重新加载后端接口，可能出现新页面能打开、保存头像却返回 404 的情况。
-
-打开 <http://127.0.0.1:8989/>，第一次会进初始化向导 `/setup`；初始化完用刚建的管理员账号登录 `/login` 进控制台 `/admin`。
+打开 Vite 输出的本地地址，第一次会进初始化向导 `/setup`；初始化完用刚建的管理员账号登录 `/login` 进控制台 `/admin`。
 成员用邀请码在 `/sign-up` 注册，之后用 Emby 账号在 `/login` 登录，进成员页。
 
 `/admin/login` 是旧地址，会自动跳到 `/login`。
 
-> `--ignore-scripts` 是为了跳过 esbuild 的 postinstall（该步骤会派生子进程，在部分受限环境里会报 EPERM）。esbuild 的平台二进制由 optional dependency 提供，跳过 postinstall 不影响构建。
+### 构建
+
+- `npm run build` 先打包前端，再编译嵌入前端资源的 Rust release 程序。
+- `npm run build:web` 只打包前端，等同于 `sh scripts/build.sh --web-only`。
 
 ### 让观影记录自动入库
 
@@ -131,7 +130,7 @@ docker run -d --name emby-panel --network container:emby \
 
 这样初始化时 Emby 地址填 `http://127.0.0.1:8096` 就行（端口也跟 Emby 共用，访问面板用 Emby 的端口）。
 
-GitHub Actions 使用 `Dockerfile.rust` 构建镜像，React 前端嵌入 Rust 服务。运行镜像使用 `scratch` 和 musl 静态程序，内置 HTTPS 根证书。自带的 `/emby-manager --healthcheck` 只检查面板 `/healthz`，不依赖 Emby 在线状态。容器内没有 shell 或 curl，请移除旧 Compose 中依赖 Node 或 curl 的健康检查。数据目录为 `/app/apps/server/data`。升级前请停服并备份整个数据目录。
+GitHub Actions 使用仓库根目录的标准 `Dockerfile` 构建镜像，React 前端嵌入 Rust 服务。运行镜像使用 `scratch` 和 musl 静态程序，内置 HTTPS 根证书。自带的 `/emby-manager --healthcheck` 只检查面板 `/healthz`，不依赖 Emby 在线状态。容器内没有 shell 或 curl，请移除旧 Compose 中依赖 Node 或 curl 的健康检查。数据目录为 `/app/apps/server/data`。升级前请停服并备份整个数据目录。
 
 ### 方式二：docker compose
 
@@ -142,24 +141,12 @@ docker compose pull
 docker compose up -d
 ```
 
-compose 文件里没有 `.env` 依赖，起来一样走向导。只想先要一个镜像、不在 NAS 上编译：
+默认的 `docker-compose.yml` 将宿主机的 `./data` 挂载到 `/app/apps/server/data`，无需 `.env`。也可以在本机构建镜像后拷到 NAS。
 
 ```bash
-docker build -f Dockerfile.rust -t emby-panel:latest .
+docker build -t emby-panel:latest .
 docker save emby-panel:latest -o emby-panel.tar    # 拷到 NAS 后 docker load -i emby-panel.tar
 ```
-
-
-### 本地预览（真实数据）
-
-已初始化的项目使用 Node.js 24 运行：
-
-```bash
-npm run build
-npm run preview
-```
-
-打开 `http://127.0.0.1:8989`（如已配置 `PORT`，用该端口），用原账号登录。预览直接读取配置的 `DATA_DIR`（默认 `apps/server/data`）里的 `panel.db`，使用原有 Emby 连接与真实数据，不创建演示数据库，不需要重新填写密钥。它只监听本机，数据库以只读方式打开，不会执行到期账号停用、观影轮询或保存操作。
 
 ### 反向代理（Caddy）
 
@@ -229,22 +216,17 @@ emby-panel.dy250dy.top {
 ## 目录结构
 
 ```
-apps/server/src
-  admin.ts           管理员密码哈希、初始化状态、账号读写
-  config.ts          路径与可选环境变量
-  db.ts              sqlite 建表 + 审计日志
-  emby.ts            Emby API 客户端与权限构造
-  session.ts         会话 Cookie
-  routes/setup.ts    首次初始化（建管理员 + 存 Emby 连接）
-  routes/auth.ts     登录 / 登出（管理员与成员）
-  routes/settings.ts 面板设置 + 管理员账号
-  routes/invites.ts  邀请码增删查 + 概览统计
-  routes/register.ts 自助注册（建号/设密/设策略/回滚）
-  routes/users.ts    成员管理（停用/改密/到期/删除）+ 到期清扫
-  routes/plays.ts    观影记录（Webhook + 会话轮询）
-  tmdb.ts            TMDB 搜索与详情（带缓存、限流、错误归一）
-  tmdbAuth.ts        TMDB 凭据解析（面板优先，其次 .env）
-  routes/requests.ts 求片：搜索、提交/同求/催、管理员状态流转（乐观锁）
+apps/server-rs/src   Rust 后端
+  main.rs            服务入口与路由
+  db.rs / schema.sql SQLite 数据库与表结构
+  auth.rs            认证与会话
+  settings.rs        面板设置
+  users.rs           成员管理
+  emby.rs            Emby API 客户端
+  library.rs         媒体库
+  plays.rs           观影记录
+  requests.rs        求片
+apps/server/data     保留的本地数据目录
 apps/web/src
   pages/Setup.tsx    首次初始化向导
   pages/Login.tsx    统一登录入口
@@ -307,7 +289,6 @@ scripts/build.sh     构建脚本
 ## 已知限制
 
 - Emby 4.8 没有 Playback Reporting 插件、且该服务器 `/emby/Packages` 返回 500 装不了新插件，观影记录将走 Webhooks 实时事件 + `/emby/Sessions` 轮询，不依赖插件
-- 本机开发时 `vite` 无法启动（esbuild 派生子进程被环境拦截），因此构建统一走 `scripts/build.sh` 的 esbuild 直连方式；部署到正常 Linux 环境时 `npm run dev` 可正常使用
 - 求片只有面板内提醒，还没接 Telegram / 邮件通知
 - 成员改密码需要管理员操作，面板暂不开放自助改密
 

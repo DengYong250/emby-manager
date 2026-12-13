@@ -3,18 +3,20 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "apps/server",
     "apps/web"
   ],
   "scripts": {
-    "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "npm run dev -w apps/server",
+    "dev": "npm run build:web && concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "cargo run --locked --manifest-path apps/server-rs/Cargo.toml",
     "dev:web": "npm run dev -w apps/web",
+    "build:web": "sh scripts/build.sh --web-only",
     "build": "sh scripts/build.sh",
-    "preview": "node apps/server/dist/index.js --local-preview",
-    "start": "node apps/server/dist/index.js"
+    "preview": "npm start -- --local-preview",
+    "start": "apps/server-rs/target/release/emby-manager"
   },
   "devDependencies": {
-    "concurrently": "^9"
+    "concurrently": "^9",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15"
   }
 }

@@ -29,7 +29,7 @@ let child,origin,cookie=''
 async function stop(){
   if(child?.exitCode===null && !child.signalCode){const closed=once(child,'exit');child.kill();await closed}
 }
-async function start(rust,dir,preview=false){
+async function start(dir,preview=false){
   await stop()
   const socket=createServer().listen(0,host)
   await once(socket,'listening')
@@ -39,7 +39,7 @@ async function start(rust,dir,preview=false){
   const env={...process.env,HOST:host,PORT:String(port),DATA_DIR:join(cwd,dir),ADMIN_PASSWORD:'',ADMIN_USER:'',
     EMBY_API_KEY:'test-only',EMBY_BASE_URL:baseUrl,EMBY_TEMPLATE_USER:'',TMDB_API_KEY:'',TMDB_READ_TOKEN:'',
     EMBY_PUBLIC_URL:'',COOKIE_SECURE:'0',LOG_LEVEL:'error',SESSION_DAYS:'7',NO_PROXY:host}
-  child=spawn(rust?binary:process.execPath,rust?(preview?['--local-preview']:[]):[resolve('apps/server/dist/index.js')],{cwd,env,stdio:['ignore','ignore','inherit']})
+  child=spawn(binary,preview?['--local-preview']:[],{cwd,env,stdio:['ignore','ignore','inherit']})
   for(let i=0;i<100 && child.exitCode===null;i++){
     try{if((await fetch(origin+'/api/health')).ok)return}catch{}
     await wait(100)
@@ -62,12 +62,12 @@ async function snapshot(){
   return result
 }
 try{
-  await start(false,'old')
+  await start('existing')
   assert.equal((await api('setup/status')).needsSetup,true)
   await api('setup',{...credentials,baseUrl,apiKey:'test-only'})
   const invite=await api('admin/invites',{maxUses:1,note:'migration'})
   const before=await snapshot()
-  await start(true,'old')
+  await start('existing')
   assert.deepEqual(await snapshot(),before)
   assert.equal((await api('invites/'+invite.code)).remaining,1)
   await api('logout',{})
@@ -81,11 +81,11 @@ try{
   await api('invites/'+invite.code,undefined,410)
   assert.equal((await api('login',{username:'member',password:'test-password'})).role,'member')
   await api('me/plays')
-  await start(true,'old',true)
+  await start('existing',true)
   await api('login',credentials)
   await api('admin/invites',{},405)
   cookie=''
-  await start(true,'fresh')
+  await start('fresh')
   assert.equal((await api('setup/status')).needsSetup,true)
   await api('setup',{...credentials,baseUrl,apiKey:'test-only'})
   await api('setup',credentials,409)

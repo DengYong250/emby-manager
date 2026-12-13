@@ -47,7 +47,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile.rust
+          file: Dockerfile
           platforms: linux/${{ matrix.arch }}
           load: true
           tags: panel:test

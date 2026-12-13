@@ -89,8 +89,8 @@
 .playing-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
 .playing-card { display: flex; min-width: 0; gap: 12px; padding: 12px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); background: var(--surface); box-shadow: var(--shadow-sm); font-size: 12px; transition: border-color .2s; }
 .playing-card:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-.playing-poster { display: grid; place-items: center; align-self: stretch; flex: 0 0 80px; min-height: 120px; overflow: hidden; border-radius: 8px; background: var(--surface-2); color: var(--muted); }
-.playing-poster img { display: block; width: 100%; height: 100%; object-fit: cover; max-height: 180px; }
+.playing-poster { position: relative; display: grid; place-items: center; align-self: center; flex: 0 0 80px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 8px; background: var(--surface-2); color: var(--muted); }
+.playing-poster img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .playing-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .playing-user-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
 .playing-user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -109,7 +109,7 @@
 .playing-media-icon { flex: none; opacity: .65; }
 .playing-mode span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .playing-client { margin-left: auto; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 5px; border: 1px solid color-mix(in srgb, var(--line) 40%, transparent); border-radius: 4px; background: var(--surface-2); }
-.playing-remote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 5px; font-size: 10px; color: var(--muted); }
+.playing-remote { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 @media (min-width: 640px) { .playing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .playing-poster { flex-basis: 88px; } }
 @media (min-width: 1280px) { .playing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .dashboard-lede { height: 1.55em; display: flex; align-items: center; --skeleton-width: 150px; }

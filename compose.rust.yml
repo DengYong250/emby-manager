@@ -2,7 +2,7 @@ services:
   panel:
     build:
       context: .
-      dockerfile: Dockerfile.rust
+      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
       - "8989:8989"
