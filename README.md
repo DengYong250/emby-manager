@@ -69,10 +69,9 @@ NAS / Apple 芯片 / 树莓派都不用再指定 platform。
 | --- | --- |
 | push 到 `main` | `linux/amd64,linux/arm64` |
 | 打 `v*` tag | `linux/amd64,linux/arm64` |
-| 手动 Run workflow | 自己填 `platforms`，比如只出 `linux/amd64`（省一半时间） |
+| 手动 Run workflow | 默认双架构。单架构仅发布 `sha-短提交号-amd64` 或 `sha-短提交号-arm64`，保留原双架构 `latest` |
 
-arm64 仍然由 QEMU 模拟，但 Dockerfile 把编译阶段钉在构建机原生架构（`$BUILDPLATFORM`），
-只有运行时依赖安装走模拟：双架构整条约 5～10 分钟，单 amd64 约 2～3 分钟。
+GitHub Actions 在 `ubuntu-24.04` 和 `ubuntu-24.04-arm` 上并行原生编译。cargo-chef 将依赖编译分为独立层，BuildKit 按架构保存 GitHub Actions 缓存。两个架构的容器启动测试都通过后再合并发布。
 
 确认某个镜像到底有哪些架构：
 
@@ -132,7 +131,7 @@ docker run -d --name emby-panel --network container:emby \
 
 这样初始化时 Emby 地址填 `http://127.0.0.1:8096` 就行（端口也跟 Emby 共用，访问面板用 Emby 的端口）。
 
-GitHub Actions 使用 `Dockerfile.rust` 构建镜像，React 前端嵌入 Rust 服务。镜像自带 `/api/health` 健康检查，数据目录为 `/app/apps/server/data`。升级前请停服并备份整个数据目录。
+GitHub Actions 使用 `Dockerfile.rust` 构建镜像，React 前端嵌入 Rust 服务。运行镜像使用 `scratch` 和 musl 静态程序，内置 HTTPS 根证书。自带的 `/emby-manager --healthcheck` 只检查面板 `/healthz`，不依赖 Emby 在线状态。容器内没有 shell 或 curl，请移除旧 Compose 中依赖 Node 或 curl 的健康检查。数据目录为 `/app/apps/server/data`。升级前请停服并备份整个数据目录。
 
 ### 方式二：docker compose
 

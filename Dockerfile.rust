@@ -10,12 +10,22 @@ COPY apps/server/src/avatar-presets.ts apps/server/src/avatar-presets.ts
 COPY scripts/build.sh scripts/
 RUN sh scripts/build.sh --web-only
 
-FROM rust:1-alpine AS build
-RUN apk add --no-cache build-base
+FROM rust:1-alpine AS chef
+RUN apk add --no-cache build-base && cargo install cargo-chef --locked --version 0.1.71
 WORKDIR /app/apps/server-rs
+ENV RUSTFLAGS="-C target-feature=+crt-static"
+
+FROM chef AS planner
 COPY apps/server-rs/Cargo.* ./
 COPY apps/server-rs/src/ src/
-RUN cargo fetch --locked
+RUN cargo chef prepare --recipe-path /recipe.json
+
+FROM chef AS build
+COPY --from=planner /recipe.json /recipe.json
+RUN cargo chef cook --release --locked --recipe-path /recipe.json \
+    --target "$(rustc -vV | awk '/^host:/ {print $2}')"
+COPY apps/server-rs/Cargo.* ./
+COPY apps/server-rs/src/ src/
 COPY --from=web /app/apps/web/dist/ ../web/dist/
 RUN cargo build --locked --release --target "$(rustc -vV | awk '/^host:/ {print $2}')" && \
     cp target/*-linux-musl/release/emby-manager /emby-manager && \
