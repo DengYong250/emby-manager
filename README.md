@@ -1,32 +1,25 @@
 # Emby 管理面板
 
-Node.js 后端已退役，项目只保留 [Rust 后端](apps/server-rs/README.md)。本地默认数据目录为 `data`。
+给自建 Emby 加一层管理界面：**管理员发邀请码管人、看数据，成员自助注册、查自己的观影记录、提交求片。**
+
+面向 5～20 人的家人朋友小圈子。后端是 Rust（Axum + SQLx），前端是 React，构建后整站嵌进一个静态二进制，单容器就能跑，数据只落在本地 SQLite。
 
 [![CI](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml)
 [![Docker 镜像](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml)
 
-给自建 Emby 加一层管理界面：**管理员发邀请码管人看数据，成员自助注册、看自己的观影记录、提交求片。**
+## 功能
 
-面向 5-20 人的家人朋友小圈子，单容器部署，不用配置文件，数据只落在本地 sqlite。
-
-## 现在能做什么
-
-- 一键部署：一条 `docker run` 起来就能用，不填任何环境变量、不需要 `.env`
-- 首次初始化向导：打开面板先建管理员账号，顺手填 Emby 地址和 API Key，存进面板数据库
-- 管理员账号：设置页改账号名 / 密码，改完立即生效
-- 邀请码：生成、复制邀请码或链接、作废；可设置次数、有效期和用户备注。带备注的邀请码注册成功后，管理端用户页显示 `用户名(备注)`，登录名不变。
-- 自助注册：成员打开邀请链接，自己填用户名和密码，账号立即生效
-- 自动建号：注册时在 Emby 创建用户、设置密码、套用权限模板（默认开放全部媒体库）
-- 回滚：建号流程任一步失败会自动删除半成品账号，邀请码不消耗
-- 管理员登录：密码登录控制台，会话 7 天，登录与注册接口均有限流
-- 成员管理：停用/启用（立即踢下线）、改密码、设置到期时间、删除账号；到期账号每 5 分钟自动停用
-- 观影记录：Webhook 实时上报 + 会话轮询兜底，管理端看全部记录与近 7 天统计，成员端只能看自己的
-- 成员登录：用 Emby 账号密码登录面板（`/login`），自助查看观影记录
-- 面板头像：成员和面板管理员可选内置头像，也可以上传自己的图片
-- 求片广场：成员搜 TMDB（片名或链接）后一键求片，同一部片自动合并成「N 人想看」，可同求、可催；管理员在「求片」页标记已入库/放弃并留一句话
-- 面板设置：管理端「设置」页改 Emby 地址与 API Key，先测试连接再保存，保存后立即生效（存 sqlite）
-
-已通过真实服务器端到端验证（Emby 4.8.11.0）：建码 → 注册 → 账号在 Emby 可登录 → 四个媒体库全部可见 → 禁用/启用/改密/到期自动停用/删除 → Webhook 落库 → 成员登录查看自己的记录。
+- **一条命令部署**：不填环境变量、不需要 `.env`，打开网页跟着向导走完就能用
+- **初始化向导**：首次打开建管理员账号，顺手填 Emby 地址和 API Key，全部存进面板数据库
+- **邀请码**：生成、复制邀请码或链接、作废；可限次数、限有效期、加备注（注册后显示为「用户名(备注)」，登录名不变）
+- **自助注册**：成员打开邀请链接自己填账号密码，面板立即在 Emby 建号并套用权限模板
+- **失败回滚**：建号流程任一步出错会自动删除半成品账号，邀请码不消耗
+- **成员管理**：停用/启用（立即踢下线）、改密码、设到期时间、删除；到期账号每 5 分钟自动停用
+- **观影记录**：Webhook 实时上报 + 会话轮询兜底；管理员看全部记录和近 7 天统计，成员只能看自己的
+- **求片广场**：成员搜 TMDB（片名或链接）一键求片，同片自动合并成「N 人想看」，可同求、可催；管理员标记已入库/放弃并留一句话
+- **片库**：电影/剧集筛选、标题或 TMDB ID 搜索、滚动加载，海报可选 Emby 或 TMDB
+- **面板头像**：四套共 24 张内置头像，也可上传自己的图片（存在 SQLite，不改 Emby 头像）
+- **统一登录**：管理员密码登录，成员用 Emby 账号登录，会话 7 天，登录/注册有限流
 
 ## 30 秒跑起来
 
@@ -37,78 +30,59 @@ docker run -d --name emby-panel -p 8989:8989 \
   ghcr.io/dengyong250/emby-manager:latest
 ```
 
-浏览器打开 `http://<这台机器>:8989`，跟着向导填管理员账号、Emby 地址和 API Key 就完事。
+打开 `http://<这台机器>:8989`，按向导填管理员账号、Emby 地址和 API Key 即可。
 
-没有 `--env-file`、没有 `.env`、也不用 compose。所有配置和业务数据都在挂出来的 `data/panel.db` 里，备份这个文件就是备份全部。
+所有配置和业务数据都在挂载出来的 `data/panel.db` 里，备份这个文件就是备份全部。
 
-> GHCR 的包第一次推送后默认是私有的，到仓库的 Packages 页面把可见性改成 public，NAS 才能免登录拉取。
+> GHCR 的包第一次推送后默认私有。到仓库 Packages 页面把可见性改成 public，NAS 才能免登录拉取。
 
 ## 第一次打开：初始化向导
 
-1. **管理员账号**：账号 2～32 个字符，密码至少 8 位。这是面板自己的账号，和 Emby 账号完全无关。
-2. **Emby 地址**：面板访问 Emby 用的地址。Emby 和面板在同一台机器时用 `http://127.0.0.1:8096`；面板在 Docker 里、Emby 在宿主机时用 `http://host.docker.internal:8096`（`docker run` 需要加 `--add-host=host.docker.internal:host-gateway`），或者直接用内网 IP。
-3. **Emby API Key**：Emby 后台 → 设置 → 高级 → API 密钥 → 新建。填进去点「测试 Emby 连接」能连上再保存。
+1. **管理员账号**：2～32 个字符，密码至少 8 位。这是面板自己的账号，与 Emby 账号无关。
+2. **Emby 地址**：面板访问 Emby 用的地址。同机部署填 `http://127.0.0.1:8096`；面板在 Docker、Emby 在宿主机时填 `http://host.docker.internal:8096`（`docker run` 需加 `--add-host=host.docker.internal:host-gateway`），也可以直接填内网 IP。
+3. **Emby API Key**：Emby 后台 → 设置 → 高级 → API 密钥 → 新建。点「测试 Emby 连接」能连上再保存。
 
-Emby 那两项可以先空着跳过，初始化完成后进「设置」页补。**初始化只做一次**；之后改管理员账号或密码，去「设置 → 管理员账号」，需要先输当前密码。
+Emby 两项可以先跳过，之后到「设置」页补。**初始化只做一次**；之后改管理员账号或密码在「设置 → 管理员账号」，需要先输入当前密码。
 
-成员那边不受影响：用邀请码在 `/sign-up` 注册，之后用自己设的账号在 `/login` 登录。
-
-## 用 GitHub 自动构建
-
-推到 GitHub 以后有两条流水线，都不需要额外配置密钥（用仓库自带的 `GITHUB_TOKEN`）：
-
-| 工作流 | 触发 | 产物 |
-| --- | --- | --- |
-| `.github/workflows/ci.yml` | push 到 main、PR | 安装依赖 → 构建 → 前端类型检查 → 起服务打 `/api/health` 冒烟 |
-| `.github/workflows/docker.yml` | push 到 main、打 tag、手动 | 多架构镜像（amd64 + arm64）推到 GHCR：`ghcr.io/dengyong250/emby-manager:latest`（tag 版本另打一个） |
-
-推送即构建多架构镜像：`linux/amd64` 和 `linux/arm64` 打在同一份 manifest 里，拉取时 Docker 自动选对应架构，
-NAS / Apple 芯片 / 树莓派都不用再指定 platform。
-
-| 触发 | 构建的架构 |
-| --- | --- |
-| push 到 `main` | `linux/amd64,linux/arm64` |
-| 打 `v*` tag | `linux/amd64,linux/arm64` |
-| 手动 Run workflow | 默认双架构。单架构仅发布 `sha-短提交号-amd64` 或 `sha-短提交号-arm64`，保留原双架构 `latest` |
-
-GitHub Actions 在 `ubuntu-24.04` 和 `ubuntu-24.04-arm` 上并行原生编译。cargo-chef 将依赖编译分为独立层，BuildKit 按架构保存 GitHub Actions 缓存。两个架构的容器启动测试都通过后再合并发布。
-
-确认某个镜像到底有哪些架构：
-
-```bash
-docker buildx imagetools inspect ghcr.io/dengyong250/emby-manager:latest
-```
-
-本机自己打多架构（多架构必须 push 到 registry，`--load` 只支持单架构）：
-
-```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
-```
+成员从 `/sign-up` 用邀请码注册，之后在 `/login` 用自己设的账号登录。
 
 ## 本机开发
 
-准备稳定版 Rust、C 编译器、Node.js 24 和 `sh`。在仓库根目录安装依赖，再同时启动 Rust 后端和 Vite 开发服务器。
+需要稳定版 Rust、C 编译器、Node.js 24 和 `sh`（Node 只用于构建前端和跑前端测试）。
 
 ```bash
 npm ci
 npm run dev
 ```
 
-打开 Vite 输出的本地地址，第一次会进初始化向导 `/setup`；初始化完用刚建的管理员账号登录 `/login` 进控制台 `/admin`。
-成员用邀请码在 `/sign-up` 注册，之后用 Emby 账号在 `/login` 登录，进成员页。
+`npm run dev` 会先打包前端，再同时启动 Rust 后端和 Vite 开发服务器。打开 Vite 输出的地址：
+
+- 首次进入 `/setup` 完成初始化
+- 管理员登录 `/login` 后进 `/admin`（片库 `/admin/media`、观影记录 `/admin/playback`、求片 `/admin/requests`、邀请码 `/admin/invites`、用户 `/admin/members`、设置 `/admin/settings`）
+- 成员用邀请码在 `/sign-up` 注册，之后在 `/login` 登录，进 `/overview`、`/library`、`/history`、`/wanted`
+
+本地数据默认写到仓库根目录的 `data/`，可以用 `DATA_DIR` 改到别处。
 
 `/admin/login` 是旧地址，会自动跳到 `/login`。
 
-### 构建
+## 构建与测试
 
-- `npm run build` 先打包前端，再编译嵌入前端资源的 Rust release 程序。
-- `npm run build:web` 只打包前端，等同于 `sh scripts/build.sh --web-only`。
+```bash
+npm run build:web    # 只打包前端到 apps/web/dist
+npm run build        # 打包前端，再编译内嵌前端的 Rust release 程序
+```
 
-### 让观影记录自动入库
+构建产物：`apps/server-rs/target/release/emby-manager`（Windows 为 `.exe`）。改了前端要重新 `npm run build`，否则二进制里嵌的还是旧前端。
 
-管理端「观影记录」页顶部会显示一条 Webhook 地址（带 token）。到 Emby 后台 → 插件 → Webhooks → 添加该 URL，勾选 `playback.start` 与 `playback.stop` 即可。不配置也能记录：面板每 60 秒轮询一次 Emby 会话。
+```bash
+cargo test --locked --manifest-path apps/server-rs/Cargo.toml   # Rust 单元测试
+node --import tsx --test scripts/*.test.mjs                      # 前端单元测试
+node scripts/rust-smoke.mjs apps/server-rs/target/debug/emby-manager   # 端到端冒烟
+```
 
-## 部署（Docker）
+`rust-smoke.mjs` 会起一个临时服务，走完初始化、邀请码、注册、登录、Webhook，并验证权限边界、内嵌前端和 `--healthcheck`。
+
+## 部署
 
 ### 方式一：docker run（推荐）
 
@@ -120,7 +94,7 @@ docker run -d --name emby-panel -p 8989:8989 \
   ghcr.io/dengyong250/emby-manager:latest
 ```
 
-Emby 也在 Docker 里时，最省事的做法是让面板共享 Emby 的网络命名空间：
+Emby 也在 Docker 里时，可以让面板共享 Emby 的网络命名空间：
 
 ```bash
 docker run -d --name emby-panel --network container:emby \
@@ -128,9 +102,15 @@ docker run -d --name emby-panel --network container:emby \
   ghcr.io/dengyong250/emby-manager:latest
 ```
 
-这样初始化时 Emby 地址填 `http://127.0.0.1:8096` 就行（端口也跟 Emby 共用，访问面板用 Emby 的端口）。
+这时向导里 Emby 地址填 `http://127.0.0.1:8096`，访问面板也用 Emby 的端口。
 
-GitHub Actions 使用仓库根目录的标准 `Dockerfile` 构建镜像，React 前端嵌入 Rust 服务。运行镜像使用 `scratch` 和 musl 静态程序，内置 HTTPS 根证书。自带的 `/emby-manager --healthcheck` 只检查面板 `/healthz`，不依赖 Emby 在线状态。容器内没有 shell 或 curl，请移除旧 Compose 中依赖 Node 或 curl 的健康检查。数据目录为 `/app/apps/server/data`。升级前请停服并备份整个数据目录。
+镜像基于 `scratch`，只有静态链接的 musl 程序，没有 shell、curl 或 Node。健康检查由程序自带：
+
+```bash
+docker exec emby-panel /emby-manager --healthcheck
+```
+
+它只检查面板 `/healthz`，不依赖 Emby 是否在线。升级前先停服，备份整个数据目录（含 `panel.db` 及可能的 `-wal`、`-shm` 文件）。
 
 ### 方式二：docker compose
 
@@ -141,161 +121,177 @@ docker compose pull
 docker compose up -d
 ```
 
-默认的 `docker-compose.yml` 将宿主机的 `./data` 挂载到 `/app/apps/server/data`，无需 `.env`。也可以在本机构建镜像后拷到 NAS。
+默认的 `docker-compose.yml` 把宿主机 `./data` 挂到 `/app/apps/server/data`，端口 8989，不需要 `.env`。
+
+### 自己构建镜像
 
 ```bash
 docker build -t emby-panel:latest .
-docker save emby-panel:latest -o emby-panel.tar    # 拷到 NAS 后 docker load -i emby-panel.tar
+docker save emby-panel:latest -o emby-panel.tar   # 拷到 NAS 后 docker load -i emby-panel.tar
+```
+
+多架构镜像（需要 registry，`--load` 只支持单架构）：
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
+```
+
+### 自动构建
+
+| 工作流 | 触发 | 做什么 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | push 到 main、PR | 打包前端 → 类型检查 → 前端测试 → Rust 单元测试 → 冒烟测试 |
+| `.github/workflows/docker.yml` | push 到 main、`v*` tag、手动 | 原生编译 amd64 + arm64，合并 manifest 推到 GHCR |
+
+`latest` 跟随 main；打 tag 会额外生成同版本号镜像。两个架构都通过启动测试后才合并发布。
+
+```bash
+docker buildx imagetools inspect ghcr.io/dengyong250/emby-manager:latest
 ```
 
 ### 反向代理（Caddy）
 
 ```
-emby-panel.dy250dy.top {
+emby-panel.example.com {
     reverse_proxy 127.0.0.1:8989
 }
 ```
 
-走公网 HTTPS 时给容器加两个可选环境变量：`COOKIE_SECURE=1`、`PANEL_PUBLIC_URL=https://你的域名`（邀请链接要用）。这两个也可以不设，面板照样能用，只是邀请链接会拼成内网地址。
+走 HTTPS 时给容器加 `COOKIE_SECURE=1`，并设置 `PANEL_PUBLIC_URL=https://你的域名`，否则邀请链接会拼成内网地址。
+
+## 让观影记录自动入库
+
+到 Emby 后台 → 插件 → Webhooks → 添加 URL `http://<面板地址>:8989/api/emby/webhook?key=<token>`，勾选 `playback.start` 和 `playback.stop`。
+
+token 在第一次被请求时自动生成并存进数据库，管理员登录后访问 `GET /api/admin/webhook` 就能拿到完整地址（页面暂未做展示入口）。不配 Webhook 也能记录：面板每 60 秒轮询一次 Emby 会话。
 
 ## 面板设置
 
 管理端「设置」页：
 
-- **Emby 连接**：修改面板实际连接的地址和 API Key，可先「测试连接」再「保存连接」，保存后立即生效。
-- **成员与片库**：单独设置「成员访问地址」，仪表盘优先使用此地址，不参与后端连接；留空时成员端不显示地址。片库海报默认来自 Emby，也可切换为 **TMDB**（需配置凭据，且影片需在 Emby 中有 TMDB ID）。TMDB 模式下图片由浏览器直接向 TMDB CDN 加载，没有海报时显示占位图，不回退到 Emby；仪表盘播放卡、观影记录和求片固定使用 TMDB 图片，不受片库选项影响。
-- **TMDB 凭据**：填 API Key（v3）或 Read Token（v4），二选一、Read Token 优先。用于求片搜索、仪表盘与观影记录的图片，以及 TMDB 模式下的片库海报；留空字段表示不改，点「清除凭据」可以删掉面板里保存的那份。
-- **管理员账号**：输入当前密码后，可以改账号名或设新密码（至少 8 位）。改完下次登录用新账号。
-- **系统信息**：面板地址、Emby 连接与 API Key 来源、TMDB 凭据来源。
+- **Emby 连接**：改地址和 API Key，可先「测试连接」再保存，保存后立即生效。
+- **成员与片库**：「成员访问地址」只用于给成员展示，不影响后端连接，留空则成员端不显示。片库海报默认 Emby，可切到 TMDB（需凭据，且影片要有 TMDB ID）；没有海报时显示占位图，不回退 Emby。播放卡、观影记录和求片固定用 TMDB 图片，不受这个选项影响。
+- **TMDB 凭据**：API Key（v3）或 Read Token（v4），二选一，Read Token 优先。留空表示不改，可一键清除。
+- **管理员账号**：输入当前密码后可改账号名或设新密码（至少 8 位）。
+- **系统信息**：面板地址、Emby 连接与 Key 来源、TMDB 凭据来源。
 
-### 面板头像
+### 头像
 
-登录后，在侧栏底部点击「更换头像」（手机上先点「更多」打开侧栏）。预设分为**绘本人物、像素角色、手绘漫画、光影风景**四套，共 24 张；原有 6 张收在「光影风景」，已保存的头像不受影响。[头像来源与许可](apps/web/public/avatars/CREDITS.md)
+登录后点侧栏底部的「更换头像」（手机上先打开「更多」）。预设分绘本人物、像素角色、手绘漫画、光影风景四套共 24 张，[来源与许可](apps/web/public/avatars/CREDITS.md)。
 
-也可上传不超过 5 MB 的 JPG、PNG、WebP。图片居中裁成正方形，预览后再保存；也可随时恢复用户名首字头像。
+也可上传不超过 5 MB 的 JPG、PNG、WebP，居中裁成正方形，预览后保存，随时可恢复首字头像。
 
-头像存放在面板的 SQLite 数据库中，显示在账号区、成员列表和求片广场，不会修改 Emby 客户端头像。
+### 延迟测试
 
-### 仪表盘延迟测试
+「服务器 → 延迟测试」由当前设备的浏览器直连卡片上的视频地址，取 3 次 Emby 响应耗时的中位数，不经过后端，也不发送 API Key。没配成员访问地址时，管理员测后端连接地址，成员端不测。这是响应延迟，不是下载带宽。
 
-「服务器 → 延迟测试」由当前设备的浏览器直连卡片上的视频地址，取 3 次 Emby HTTP 响应耗时的中位数，不经过面板后端，也不发送 API Key。未配置成员访问地址时，管理员可测试后端连接地址，成员端则不测试。这是响应延迟，不是下载带宽。
+面板走 HTTPS 时，请配置成员侧可访问的 HTTPS Emby 地址；跨域时 Emby 或其反向代理需允许读取 `GET /emby/System/Info/Public`。
 
-如果面板通过 HTTPS 打开，请配置可从用户侧访问的 HTTPS Emby 地址。若两者跨域，Emby 或其反向代理必须允许面板来源读取公开接口 `GET /emby/System/Info/Public`；否则浏览器无法测得结果。
+### 片库
 
-### 片库浏览
-
-成员端和管理端的片库只列出 Emby 已入库的电影及剧集，不混入外部目录、虚拟条目或占位影片。可以按媒体库、剧集和电影筛选，也可以通过标题或 TMDB ID 搜索已入库的影片。滚动接近底部时自动加载下一页。选择 TMDB 海报只改变封面来源，不影响列表和搜索范围。
+只列 Emby 已入库的电影和剧集，不混入外部目录、虚拟条目或占位影片。可按媒体库、剧集、电影筛选，也能按标题或 TMDB ID 搜索；滚到底自动加载下一页。切 TMDB 海报只改封面来源，不影响列表和搜索范围。
 
 ### 观影记录
 
-成员端和管理端都可以按类型、完播状态筛选。管理员可以在搜索框旁选择用户；「全部用户」会按观看用户分别显示记录。
-
-卡片上的「删除」只清除所选用户在面板里的对应记录和完播标记，不删除 Emby 媒体，也不修改 Emby 的播放进度。剧集的「更多选项」可按本集、本季或整剧处理已有记录；缺少可靠的剧集归属或季信息时，不会按片名猜测范围。
+成员端和管理端都能按类型、完播状态筛选，管理员还能按用户筛选。卡片上的「删除」只清掉面板里该用户的记录和完播标记，不动 Emby 媒体，也不改播放进度。剧集的「更多选项」可按本集、本季或整剧处理；缺少可靠的剧集或季信息时不会按片名猜。
 
 ## 环境变量（全部可选）
 
-现在所有配置都能在面板里填，环境变量只留给无人值守部署、迁移或自动化脚本。**面板里保存过的值优先于环境变量。**
+面板里保存过的设置优先于环境变量，新部署完全可以什么都不设。
 
 | 变量 | 说明 |
 | --- | --- |
-| `PORT` / `HOST` | 监听端口（默认 8989）/ 地址（默认 0.0.0.0） |
-| `DATA_DIR` | 数据目录，默认 `data`（容器里是 `/app/apps/server/data`） |
-| `COOKIE_SECURE` | 上 HTTPS 后设 1 |
-| `PANEL_PUBLIC_URL` | 对外地址，用于生成邀请链接 |
-| `SESSION_DAYS` | 登录态天数，默认 7 |
-| `DEFAULT_INVITE_DAYS` | 邀请码默认有效期，默认 7 |
-| `RATE_LIMIT_MAX` | 全局每分钟请求上限，默认 1200；登录 30 次/15 分钟、注册 30 次/小时、求片 60 次/10 分钟，超限返回「操作太频繁，请 N 秒后再试」 |
-| `RATE_LIMIT_WINDOW` | 全局限流窗口，默认 `1 minute` |
-| `TMDB_API_KEY` / `TMDB_READ_TOKEN` | 可选，求片搜索和 TMDB 海报共用，二选一；面板设置页填过就不用设 |
-| `TMDB_API_BASE` | 可选，默认 `https://api.tmdb.org/3/` |
-| `EMBY_PUBLIC_URL` | 可选，仪表盘视频地址，用于浏览器直连延迟测试；成员不会看到 `EMBY_BASE_URL`，面板里保存空值可清除此项 |
-| `EMBY_TEMPLATE_USER` | 可选，新账号的权限模板用户，留空取第一个非管理员 |
+| `PORT` / `HOST` | 监听端口（默认 `8989`）/ 地址（默认 `0.0.0.0`） |
+| `DATA_DIR` | 数据目录，默认 `data`；容器里是 `/app/apps/server/data` |
+| `COOKIE_SECURE` | 上 HTTPS 后设 `1`，会话 Cookie 加 Secure |
+| `PANEL_PUBLIC_URL` | 对外地址，用于生成邀请链接，默认 `http://127.0.0.1:8989` |
+| `SESSION_DAYS` | 登录态天数，默认 `7` |
+| `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW` | 全局限流，默认每分钟 `1200` 次 |
+| `LOG_LEVEL` | 日志级别 |
+| `EMBY_PUBLIC_URL` | 仪表盘的视频地址，供浏览器直连测延迟 |
+| `EMBY_TEMPLATE_USER` | 新账号的权限模板用户，留空取第一个非管理员 |
+| `TMDB_API_KEY` / `TMDB_READ_TOKEN` | 二选一，求片搜索和 TMDB 图片共用；面板里填过就不用设 |
+| `TMDB_API_BASE` | 默认 `https://api.tmdb.org/3/` |
 
-兼容旧部署：`EMBY_BASE_URL`、`EMBY_API_KEY`、`EMBY_PUBLIC_URL`、`ADMIN_USER`、`ADMIN_PASSWORD`、`PANEL_SECRET` 仍然会被读取，并作为面板未保存设置时的兜底。存在 `.env` 文件时也会加载，但它的优先级最低；新部署完全不需要它。
+**旧部署兼容**：`ADMIN_PASSWORD`、`EMBY_BASE_URL`、`EMBY_API_KEY` 仍会被读取，作为面板未保存设置时的兜底。存在 `.env` 时也会加载，优先级最低。
 
 ## 目录结构
 
 ```
-apps/server-rs/src   Rust 后端
-  main.rs            服务入口与路由
-  db.rs / schema.sql SQLite 数据库与表结构
-  auth.rs            认证与会话
-  settings.rs        面板设置
-  users.rs           成员管理
-  emby.rs            Emby API 客户端
-  library.rs         媒体库
-  plays.rs           观影记录
-  requests.rs        求片
-data                 本地数据目录
-apps/web/src
-  pages/Setup.tsx    首次初始化向导
-  pages/Login.tsx    统一登录入口
-  pages/Join.tsx     邀请链接落地页
-  pages/Me.tsx / MeRequests.tsx   成员个人页与求片广场
-  pages/AdminLayout.tsx / Dashboard.tsx / Library.tsx / Plays.tsx / Requests.tsx / Invites.tsx / Users.tsx / Settings.tsx
-scripts/build.sh     构建脚本
+apps/server-rs/          Rust 后端（唯一后端）
+  src/main.rs            服务入口、路由、内嵌前端
+  src/db.rs / schema.sql SQLite 与表结构
+  src/auth.rs            会话与登录
+  src/settings.rs        面板设置与 TMDB 凭据
+  src/users.rs           邀请码、注册、成员管理
+  src/emby.rs            Emby API 客户端
+  src/library.rs         片库
+  src/plays.rs           观影记录
+  src/requests.rs        求片
+apps/web/                React 前端
+  src/pages/             页面（Setup、Login、Admin*、Me* 等）
+  src/components/        共用组件
+data/                    本地默认数据目录（不入库）
+scripts/build.sh         前端打包 + Rust 编译
+Dockerfile               前端构建 → Rust 构建 → scratch 运行镜像
 ```
 
-## API
+## API 摘要
+
+全部在 `/api` 下，未标注的都需要登录。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/health` | 面板与 Emby 健康状态 |
-| GET | `/api/setup/status` | 是否需要初始化（公开） |
-| POST | `/api/setup/test` | 初始化前试连 Emby（限流 20 次/10 分钟） |
-| POST | `/api/setup` | 初始化：写管理员账号 + Emby 连接并登录（限流 10 次/小时，只能成功一次） |
-| POST | `/api/login` | 统一登录（管理员或 Emby 成员，限流 30 次/15 分钟） |
-| POST | `/api/logout` | 登出 |
-| GET | `/api/me` | 当前会话角色、账号与面板头像 |
-| PUT | `/api/me/avatar` | 设置自己的头像：`{preset}` 选择预设，`{preset:null}` 恢复首字，或上传裁剪后的 256×256 RGBA 像素（`application/octet-stream`） |
-| GET | `/api/avatars/:id` | 读取自定义头像 PNG（登录后可见） |
-| GET | `/api/invites/:code` | 校验邀请码（公开） |
-| POST | `/api/register` | 用邀请码建号（限流 10 次/小时） |
-| GET | `/api/admin/me` | 管理员会话信息 |
-| POST | `/api/admin/account` | 改管理员账号 / 密码（需当前密码） |
-| GET | `/api/admin/settings` | 读取连接、展示、凭据状态和账号设置（密钥不回显） |
-| POST | `/api/admin/settings/display` | 保存成员访问地址与片库海报源（`{embyPublicUrl, libraryPosterSource: 'emby' \| 'tmdb'}`） |
-| POST | `/api/admin/settings/tmdb` | 保存 / 清除 TMDB 凭据（`{apiKey|readToken}` 或 `{clear:true}`） |
-| GET | `/api/admin/overview` | 概览统计 |
-| GET | `/api/dashboard` / `/api/admin/dashboard` | 成员 / 管理员概览 |
-| GET | `/api/library` / `/api/admin/library` | 成员 / 管理员片库 |
-| GET | `/api/library/poster/:type/:id` | TMDB 模式下解析海报，重定向至 TMDB CDN |
-| GET | `/api/tmdb/artwork/:type/:id/:kind` | 解析已签名的播放卡 / 观影记录图片，重定向至 TMDB CDN |
-| GET/POST | `/api/admin/invites` | 邀请码列表 / 生成 |
-| POST | `/api/admin/invites/:id/revoke` | 作废邀请码 |
-| DELETE | `/api/admin/invites/:id` | 删除邀请码 |
-| GET | `/api/admin/users` | 成员列表（Emby 实时状态 + 面板到期信息） |
-| POST | `/api/admin/users/:id/disabled` | 停用 / 启用 |
-| POST | `/api/admin/users/:id/password` | 改密码 |
-| POST | `/api/admin/users/:id/expires` | 设到期天数，null 为永久 |
-| DELETE | `/api/admin/users/:id` | 删除账号 |
-| GET | `/api/admin/plays` | 全部观影记录 + 近 7 天统计 |
-| GET | `/api/admin/webhook` | 取得 Webhook 地址与 token |
-| POST | `/api/emby/webhook?key=` | 接收 Emby 事件（JSON 或 multipart） |
-| GET | `/api/me/plays` | 自己的观影记录 |
-| POST | `/api/me/plays/mark` | 成员手动标记已看 |
-| GET | `/api/tmdb/search?q=` | TMDB 搜索（登录后可用） |
-| GET | `/api/tmdb/status` | TMDB 凭据是否已配置 |
-| GET | `/api/requests` | 求片广场列表（登录后可见） |
-| POST | `/api/requests` | 提交求片；已存在同片时返回 `exists:true` 并自动同求 |
-| POST | `/api/requests/:id/support` | 同求（按人去重，仅待处理） |
-| POST | `/api/requests/:id/nudge` | 催（按人去重，仅待处理） |
-| GET | `/api/admin/requests` | 全部求片 + 各状态计数 |
-| POST | `/api/admin/requests/:id/status` | 改状态（带 version，冲突 409） |
-| GET | `/api/admin/settings` | 读取 Emby 连接设置（Key 只回显掩码） |
-| POST | `/api/admin/settings/test` | 保存前测试连接 |
-| POST | `/api/admin/settings` | 保存 Emby 地址 / API Key |
+| GET | `/health` | 面板与 Emby 健康状态 |
+| GET | `/setup/status` | 是否需要初始化（公开） |
+| POST | `/setup/test` | 初始化前试连 Emby |
+| POST | `/setup` | 初始化：写管理员账号与 Emby 连接并登录 |
+| POST | `/login` / `/logout` | 统一登录 / 登出 |
+| GET | `/me` | 当前会话角色、账号、头像 |
+| PUT | `/me/avatar` | 设置头像（预设、恢复首字或上传 256×256 RGBA） |
+| GET | `/avatars/:id` | 读取自定义头像 |
+| GET | `/invites/:code` | 校验邀请码（公开） |
+| POST | `/register` | 用邀请码建号（公开） |
+| GET/POST | `/admin/invites` | 邀请码列表 / 生成 |
+| POST | `/admin/invites/:id/revoke` · DELETE `/admin/invites/:id` | 作废 / 删除 |
+| GET | `/admin/users` | 成员列表（Emby 状态 + 到期信息） |
+| POST | `/admin/users/:id/disabled` · `/password` · `/expires` | 停用启用 / 改密 / 设到期 |
+| DELETE | `/admin/users/:id` | 删除账号 |
+| GET | `/admin/plays` | 全部观影记录 + 近 7 天统计 |
+| GET | `/admin/webhook` | Webhook 地址与 token |
+| POST | `/emby/webhook?key=` | 接收 Emby 事件（公开，校验 token） |
+| GET | `/me/plays` · POST `/me/plays/mark` | 自己的记录 / 手动标记已看 |
+| POST | `/me/plays/action` · `/admin/plays/action` | 删除记录或完播标记（按本集 / 本季 / 整剧） |
+| GET | `/dashboard` · `/admin/dashboard` | 成员 / 管理员概览 |
+| GET | `/library` · `/admin/library` | 成员 / 管理员片库 |
+| GET | `/img/:id` | Emby 图片代理（海报只取宽度，不暴露 Key） |
+| GET | `/library/poster/:media/:id` | TMDB 模式下的片库海报（签名） |
+| GET | `/tmdb/artwork/:media/:id/:kind` | 播放卡与观影记录图片（签名） |
+| GET | `/tmdb/search?q=` · `/tmdb/status` | TMDB 搜索 / 凭据状态 |
+| GET/POST | `/requests` | 求片列表 / 提交（同片自动同求） |
+| GET | `/requests/:id` | 单条求片详情与时间线 |
+| POST | `/requests/:id/support` · `/nudge` | 同求 / 催 |
+| GET | `/admin/requests` | 全部求片与状态计数 |
+| POST | `/admin/requests/:id/status` | 改状态（带 version，冲突 409） |
+| GET | `/admin/settings` | 读取连接、展示、凭据与账号设置 |
+| POST | `/admin/settings/test` · `/admin/settings` | 测试 / 保存 Emby 连接 |
+| POST | `/admin/settings/display` · `/admin/settings/tmdb` | 保存展示选项 / TMDB 凭据 |
+| POST | `/admin/account` | 改管理员账号或密码（需当前密码） |
+| GET | `/admin/overview` · `/admin/me` | 概览 / 管理员会话 |
+
+限流：全局默认 1200 次/分钟；登录 30 次/15 分钟，注册 30 次/小时，求片 60 次/10 分钟。超限返回「操作太频繁，请 N 秒后再试」。
 
 ## 已知限制
 
-- Emby 4.8 没有 Playback Reporting 插件、且该服务器 `/emby/Packages` 返回 500 装不了新插件，观影记录将走 Webhooks 实时事件 + `/emby/Sessions` 轮询，不依赖插件
-- 求片只有面板内提醒，还没接 Telegram / 邮件通知
-- 成员改密码需要管理员操作，面板暂不开放自助改密
+- 观影记录不依赖 Playback Reporting 插件，走 Webhooks + `/emby/Sessions` 轮询
+- 求片只有面板内提醒，还没接 Telegram / 邮件
+- 成员改密码需要管理员操作，暂不开放自助改密
 
 ## 路线图
 
-- [x] M1 邀请码 + 自助注册闭环
-- [x] M2 用户管理：禁用 / 删除 / 改密码 / 到期自动停用
-- [x] M3 观影记录：Webhooks 入库 + 成员自助查询
-- [x] M4 求片：TMDB 搜索 → 提交/同求/催 → 管理员处理（面板内可见）
-- [ ] M6 NAS 正式部署
+- [x] 邀请码 + 自助注册闭环
+- [x] 用户管理：禁用 / 删除 / 改密 / 到期自动停用
+- [x] 观影记录：Webhooks 入库 + 成员自助查询
+- [x] 求片：TMDB 搜索 → 提交 / 同求 / 催 → 管理员处理
+- [x] 后端迁移到 Rust，Node.js 后端退役
+- [ ] NAS 正式部署
