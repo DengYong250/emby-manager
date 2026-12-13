@@ -213,6 +213,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config("HOST", "0.0.0.0")
     };
     let port: u16 = config("PORT", "8989").parse()?;
+    if std::env::args().any(|arg| arg == "--healthcheck") {
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(5))
+            .build()?
+            .get(format!("http://127.0.0.1:{port}/healthz"))
+            .send()
+            .await?;
+        if response.status() != StatusCode::NO_CONTENT {
+            return Err("panel health check failed".into());
+        }
+        return Ok(());
+    }
     let limits = Arc::new(Limits {
         preview,
         max: config("RATE_LIMIT_MAX", "1200").parse()?,
@@ -250,6 +264,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(requests::routes())
         .fallback_service(get(frontend))
         .layer(middleware::from_fn_with_state(limits, guard))
+        // Liveness must not depend on Emby availability or API rate limits.
+        .route("/healthz", get(|| async { StatusCode::NO_CONTENT }))
         .with_state(s.clone());
     if !preview {
         jobs(s.clone());

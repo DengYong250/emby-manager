@@ -1,6 +1,6 @@
 // Exercise the same API on both runtimes using only a temporary panel and local Emby stub.
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {createServer} from 'node:http'
@@ -92,5 +92,9 @@ try{
   assert.equal((await api('me')).role,'admin')
   assert.match(await (await fetch(origin+'/dashboard')).text(),/<html/i)
   assert.ok((await fetch(origin+'/main.js')).headers.get('content-type').includes('javascript'))
+  const probe=()=>spawnSync(binary,['--healthcheck'],{cwd,env:{...process.env,PORT:new URL(origin).port},timeout:10000}).status
+  assert.equal(probe(),0)
+  await stop()
+  assert.equal(probe(),1)
   console.log('Rust compatibility smoke passed')
 }finally{await stop();mock.close();await rm(cwd,{recursive:true,force:true,maxRetries:3})}

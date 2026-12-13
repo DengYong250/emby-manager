@@ -10,19 +10,22 @@ COPY apps/server/src/avatar-presets.ts apps/server/src/avatar-presets.ts
 COPY scripts/build.sh scripts/
 RUN sh scripts/build.sh --web-only
 
-FROM rust:bookworm AS build
+FROM rust:1-alpine AS build
+RUN apk add --no-cache build-base
 WORKDIR /app/apps/server-rs
 COPY apps/server-rs/Cargo.* ./
 COPY apps/server-rs/src/ src/
 RUN cargo fetch --locked
 COPY --from=web /app/apps/web/dist/ ../web/dist/
-RUN cargo build --locked --release
+RUN cargo build --locked --release --target "$(rustc -vV | awk '/^host:/ {print $2}')" && \
+    cp target/*-linux-musl/release/emby-manager /emby-manager && \
+    ! readelf -l /emby-manager | grep -q INTERP
 
-FROM debian:bookworm-slim
+# reqwest uses the bundled webpki roots. No system TLS library or shell required.
+FROM scratch
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
-COPY --from=build /app/apps/server-rs/target/release/emby-manager /usr/local/bin/
+COPY --from=build /emby-manager /emby-manager
 ENV DATA_DIR=/app/apps/server/data PORT=8989
 EXPOSE 8989
-HEALTHCHECK --interval=30s --timeout=10s CMD curl -fsS http://127.0.0.1:${PORT}/api/health >/dev/null || exit 1
-ENTRYPOINT ["emby-manager"]
+HEALTHCHECK --interval=30s --timeout=10s CMD ["/emby-manager", "--healthcheck"]
+ENTRYPOINT ["/emby-manager"]
