@@ -163,13 +163,15 @@ emby-panel.example.com {
 
 面板每 60 秒请求一次 Emby 的 `/emby/Sessions` 并写入记录，不需要在 Emby 装任何插件，也不需要在面板里做任何开关。代价是起播时间最多晚一分钟。
 
-如果这台 Emby 的插件市场能正常用，可以额外装官方「Webhooks」插件，事件会即时推到面板，记录更准：
+如果这台 Emby 已经装了官方「Webhooks」插件（从 4.8 起它不再单独开页，入口并进了「通知」），可以额外让事件即时推到面板，记录更准：
 
 ```
 POST http://<面板地址>:8989/api/emby/webhook?key=<token>
 ```
 
-勾选 `playback.start` 和 `playback.stop`。token 第一次被读取时自动生成、存进 `panel.db`，管理员登录后访问 `GET /api/admin/webhook` 可取到完整地址（界面上没有配置入口）。
+配置位置是 Emby 控制台 → **通知** → 添加通知 → **Webhooks**：URL 填上面这行，内容类型选 `application/json`，事件勾选「播放-开始」和「播放-停止」。Webhooks 属于 Emby Premiere 功能，没订阅、没装插件时「添加通知」里不会出现 Webhooks 选项。
+
+token 第一次被读取时自动生成、存进 `panel.db`，管理员登录后访问 `GET /api/admin/webhook` 可取到完整地址（面板界面上没有配置入口）。
 
 装不上也不用管——很多 Emby 4.8 服务器的 `/emby/Packages` 直接返回 500，插件页打不开；轮询本身已经覆盖全部功能。
 
