@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-const SRC = "apps/server/data/panel.db";
+const SRC = "data/panel.db";
 const DIR = "shots/_demo";
 fs.rmSync(DIR, { recursive: true, force: true });
 fs.mkdirSync(DIR, { recursive: true });

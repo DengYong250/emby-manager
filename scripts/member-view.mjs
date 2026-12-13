@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(OUT, { recursive: true });
 
 // 选一个播放记录最多的真实成员，为他临时建一个会话（截图后删除）
-const db = new DatabaseSync("apps/server/data/panel.db");
+const db = new DatabaseSync("data/panel.db");
 const who = db.prepare(
   `SELECT p.id, p.name, p.emby_user_id,
           (SELECT COUNT(*) FROM play_records r WHERE r.emby_user_id = p.emby_user_id) AS plays

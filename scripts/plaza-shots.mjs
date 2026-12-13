@@ -18,7 +18,7 @@ const pick = (k) => {
   return m ? m[1].trim().replace(/^["']|["']$/g, "") : "";
 };
 
-const db = new DatabaseSync(process.env.DB || "apps/server/data/panel.db");
+const db = new DatabaseSync(process.env.DB || "data/panel.db");
 const who = db.prepare("SELECT id, name FROM panel_users WHERE emby_user_id IS NOT NULL ORDER BY id LIMIT 1").get();
 const sid = randomBytes(32).toString("hex");
 db.prepare("INSERT INTO sessions (id, user_id, role, expires_at, ip, ua) VALUES (?, ?, 'member', ?, '127.0.0.1', 'preview')").run(

@@ -1,6 +1,6 @@
 # Emby 管理面板
 
-Node.js 后端已退役，项目只保留 [Rust 后端](apps/server-rs/README.md)。原有数据目录 `apps/server/data` 保持不变。
+Node.js 后端已退役，项目只保留 [Rust 后端](apps/server-rs/README.md)。本地默认数据目录为 `data`。
 
 [![CI](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml)
 [![Docker 镜像](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml)
@@ -199,7 +199,7 @@ emby-panel.dy250dy.top {
 | 变量 | 说明 |
 | --- | --- |
 | `PORT` / `HOST` | 监听端口（默认 8989）/ 地址（默认 0.0.0.0） |
-| `DATA_DIR` | 数据目录，默认 `apps/server/data`（容器里是 `/app/apps/server/data`） |
+| `DATA_DIR` | 数据目录，默认 `data`（容器里是 `/app/apps/server/data`） |
 | `COOKIE_SECURE` | 上 HTTPS 后设 1 |
 | `PANEL_PUBLIC_URL` | 对外地址，用于生成邀请链接 |
 | `SESSION_DAYS` | 登录态天数，默认 7 |
@@ -226,7 +226,7 @@ apps/server-rs/src   Rust 后端
   library.rs         媒体库
   plays.rs           观影记录
   requests.rs        求片
-apps/server/data     保留的本地数据目录
+data                 本地数据目录
 apps/web/src
   pages/Setup.tsx    首次初始化向导
   pages/Login.tsx    统一登录入口

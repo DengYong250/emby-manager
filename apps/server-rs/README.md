@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-打开 Vite 输出的本地地址。本地数据目录沿用 `apps/server/data`，无需移动已有数据库。
+打开 Vite 输出的本地地址。本地默认使用项目根目录的 `data`。如需沿用旧数据库，请将 `DATA_DIR` 指向原数据目录。
 
 ## 构建与测试
 
@@ -25,7 +25,7 @@ npm run dev
 
 ```powershell
 $env:HOST = '127.0.0.1'
-$env:DATA_DIR = 'apps/server/data'
+$env:DATA_DIR = 'data'
 .\apps\server-rs\target\release\emby-manager.exe
 ```
 

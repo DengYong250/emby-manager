@@ -15,7 +15,7 @@ const pick = (k) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const db = new DatabaseSync("apps/server/data/panel.db");
+const db = new DatabaseSync("data/panel.db");
 const who = db.prepare(
   `SELECT id, name FROM panel_users WHERE emby_user_id IS NOT NULL ORDER BY id LIMIT 1`,
 ).get();
