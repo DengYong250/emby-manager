@@ -6,6 +6,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY apps/web/ apps/web/
+COPY apps/server/src/avatar-presets.ts apps/server/src/avatar-presets.ts
 COPY scripts/build.sh scripts/
 RUN sh scripts/build.sh --web-only
 
