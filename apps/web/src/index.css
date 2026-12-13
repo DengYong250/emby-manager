@@ -507,7 +507,15 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .settings-form .alert { overflow-wrap: anywhere; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
 .form-note { margin-top: 10px; font-size: 12px; color: var(--muted-2); }
-.settings-summary { grid-column: 1 / -1; }
+#settings-webhook, .settings-summary { grid-column: 1 / -1; }
+.webhook-url { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
+.webhook-fields { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0; font-size: 13px; }
+.webhook-fields dt { color: var(--muted); font-size: 12px; }
+.webhook-fields dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .webhook-url, .webhook-fields { grid-template-columns: 1fr 1fr; }
+  .webhook-url .field { grid-column: 1 / -1; }
+}
 .settings-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-summary dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 12px 0 0; }
 .settings-summary dl > div { min-width: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--paper); }

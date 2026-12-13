@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, type DisplaySettings } from '../api'
+import { copyText } from '../clipboard'
 import { Icon } from '../components/Icon'
 import { SegmentIcon } from '../components/SegmentIcon'
 import { usePageData, usePageDataCache } from '../pageData'
@@ -10,6 +11,7 @@ const CARDS = {
   display: { id: 'settings-display', icon: 'library', title: '成员与片库', description: '控制成员看到的地址和片库海报。' },
   tmdb: { id: 'settings-tmdb', icon: 'film', title: 'TMDB 凭据', description: '求片搜索与 TMDB 海报共用。' },
   account: { id: 'settings-account', icon: 'shield', title: '管理员账号', description: '修改账号名或登录密码。' },
+  webhook: { id: 'settings-webhook', icon: 'bell', title: 'Emby Webhook', description: '实时同步播放记录。在 Emby 控制台 → 通知 → 添加通知 → Webhooks 中填写以下信息。' },
 }
 
 interface EmbySettingsData {
@@ -316,6 +318,55 @@ function AccountSettings({ username, update }: { username: string; update: Updat
   )
 }
 
+function WebhookSettings({ panelUrl }: { panelUrl: string }) {
+  const [address, setAddress] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback>(null)
+  const base = /^https?:\/\//i.test(panelUrl) && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])([:/]|$)/i.test(panelUrl)
+    ? panelUrl : window.location.origin
+
+  async function handleAddress(copy: boolean) {
+    setBusy(true)
+    setFeedback(null)
+    try {
+      const url = address || base + (await api<{ url: string }>('/api/admin/webhook', { cache: 'no-store' })).url
+      if (!copy) setAddress(url)
+      else if (await copyText(url)) setFeedback({ tone: 'ok', text: '已复制完整地址，请粘贴到 Emby 的 URL 栏。' })
+      else {
+        setAddress(url)
+        setFeedback({ tone: 'error', text: '复制失败，请手动复制上方完整地址。' })
+      }
+    } catch (error) {
+      setFeedback({ tone: 'error', text: errorText(error, '无法获取 Webhook 地址，请重试。') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingsCard {...CARDS.webhook}>
+      <div className="settings-form">
+        <div className="webhook-url">
+          <label className="field">URL
+            <input className="mono" readOnly value={address} placeholder={`${base}/api/emby/webhook?key=••••••`} onFocus={event => event.target.select()} />
+          </label>
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => address ? setAddress('') : void handleAddress(false)}>{address ? '隐藏' : '显示'}</button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleAddress(true)}><Icon name="copy" size={15} />复制地址</button>
+        </div>
+        <Result feedback={feedback} />
+        <p className="settings-hint">地址含密钥，请勿分享。请确认 Emby 服务器能访问 {base}，跨设备或容器时可将其替换为面板的局域网地址。</p>
+        <dl className="webhook-fields">
+          <div><dt>名称（自定义）</dt><dd>面板观影记录</dd></div>
+          <div><dt>请求方式</dt><dd>POST</dd></div>
+          <div><dt>内容类型</dt><dd>application/json</dd></div>
+          <div><dt>勾选事件</dt><dd>播放开始、播放停止</dd></div>
+        </dl>
+        <p className="settings-hint">找不到 Webhooks？请确认已开通 Emby Premiere 并安装 Webhooks 插件。未配置时，面板仍会每 60 秒同步一次播放记录。</p>
+      </div>
+    </SettingsCard>
+  )
+}
+
 function PlaceholderField({ children }: { children?: ReactNode }) {
   return (
     <div className="field">
@@ -393,6 +444,7 @@ export default function Settings() {
           <MemberSettings data={data} tmdbReady={data.tmdb.configured} update={update} />
           <TmdbSettings data={data.tmdb} update={update} />
           <AccountSettings username={data.adminUser} update={update} />
+          <WebhookSettings key={data.panelUrl} panelUrl={data.panelUrl} />
           <section className="settings-summary" aria-labelledby="settings-summary-title">
             <div className="settings-summary-head">
               <h2 id="settings-summary-title">系统信息</h2>

@@ -171,7 +171,7 @@ POST http://<面板地址>:8989/api/emby/webhook?key=<token>
 
 配置位置是 Emby 控制台 → **通知** → 添加通知 → **Webhooks**：URL 填上面这行，内容类型选 `application/json`，事件勾选「播放-开始」和「播放-停止」。Webhooks 属于 Emby Premiere 功能，没订阅、没装插件时「添加通知」里不会出现 Webhooks 选项。
 
-token 第一次被读取时自动生成、存进 `panel.db`，管理员登录后访问 `GET /api/admin/webhook` 可取到完整地址（面板界面上没有配置入口）。
+管理员可在「设置 → Emby Webhook」复制完整地址。token 第一次读取时自动生成并存入 `panel.db`。请确认 Emby 服务器能访问该地址，尤其是跨设备或 Docker 部署时。
 
 装不上也不用管——很多 Emby 4.8 服务器的 `/emby/Packages` 直接返回 500，插件页打不开；轮询本身已经覆盖全部功能。
 
@@ -268,7 +268,7 @@ Dockerfile               前端构建 → Rust 构建 → scratch 运行镜像
 | POST | `/admin/users/:id/disabled` · `/password` · `/expires` | 停用启用 / 改密 / 设到期 |
 | DELETE | `/admin/users/:id` | 删除账号 |
 | GET | `/admin/plays` | 全部观影记录 + 近 7 天统计 |
-| GET | `/admin/webhook` | 可选：Webhook 地址与 token（界面上没有入口） |
+| GET | `/admin/webhook` | 可选：Webhook 相对地址与 token（设置页使用） |
 | POST | `/emby/webhook?key=` | 可选：接收 Emby Webhooks 事件（公开，校验 token） |
 | GET | `/me/plays` · POST `/me/plays/mark` | 自己的记录 / 手动标记已看 |
 | POST | `/me/plays/action` · `/admin/plays/action` | 删除记录或完播标记（按本集 / 本季 / 整剧） |
