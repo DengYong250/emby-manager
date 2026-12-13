@@ -1,6 +1,6 @@
 services:
   panel:
-    build: .
+    image: ghcr.io/dengyong250/emby-manager:latest
     container_name: emby-panel
     restart: unless-stopped
     ports:
@@ -11,11 +11,6 @@ services:
     volumes:
       # sqlite 数据（管理员账号、邀请码、面板用户、观影记录、求片）
       - ./data:/app/apps/server/data
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8989/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
 
 # 不需要 .env：首次启动后打开 http://<这台机器>:8989，按向导填管理员账号、Emby 地址和 API Key。
 #

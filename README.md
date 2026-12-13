@@ -1,5 +1,7 @@
 # Emby 管理面板
 
+[使用 Rust 版服务、验证迁移和回退](apps/server-rs/README.md) · 原 Node.js 服务仍可运行。
+
 [![CI](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/ci.yml)
 [![Docker 镜像](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml/badge.svg)](https://github.com/DengYong250/emby-manager/actions/workflows/docker.yml)
 
@@ -81,7 +83,7 @@ docker buildx imagetools inspect ghcr.io/dengyong250/emby-manager:latest
 本机自己打多架构（多架构必须 push 到 registry，`--load` 只支持单架构）：
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
+docker buildx build -f Dockerfile.rust --platform linux/amd64,linux/arm64 -t 你的镜像名:latest --push .
 ```
 
 > 官方 `node:24-alpine` 只提供 `amd64` / `arm64` / `s390x`，没有 32 位 `linux/arm/v7`（老树莓派/32 位 ARM NAS 装不了），别往 `platforms` 里加。
@@ -130,21 +132,21 @@ docker run -d --name emby-panel --network container:emby \
 
 这样初始化时 Emby 地址填 `http://127.0.0.1:8096` 就行（端口也跟 Emby 共用，访问面板用 Emby 的端口）。
 
-镜像分三阶段：deps（装含 dev 的依赖）→ build（esbuild 打包前端 + tsc 编译后端）→ runtime-deps（只装生产依赖）。运行层只有 45MB 左右的 `node_modules`，不带 tsx / typescript / esbuild；自带 `HEALTHCHECK` 打 `/api/health`，数据目录固定在 `/app/apps/server/data`。
+GitHub Actions 使用 `Dockerfile.rust` 构建镜像，React 前端嵌入 Rust 服务。镜像自带 `/api/health` 健康检查，数据目录为 `/app/apps/server/data`。升级前请停服并备份整个数据目录。
 
 ### 方式二：docker compose
 
 ```bash
 git clone https://github.com/DengYong250/emby-manager.git
 cd emby-manager
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 compose 文件里没有 `.env` 依赖，起来一样走向导。只想先要一个镜像、不在 NAS 上编译：
 
 ```bash
-sh scripts/docker-build.sh            # = docker build -t emby-panel:latest .
-PLATFORMS=linux/amd64 sh scripts/docker-build.sh   # 顺手指定架构
+docker build -f Dockerfile.rust -t emby-panel:latest .
 docker save emby-panel:latest -o emby-panel.tar    # 拷到 NAS 后 docker load -i emby-panel.tar
 ```
 

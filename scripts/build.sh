@@ -16,6 +16,8 @@ echo "[1/3] 打包前端"
 cp apps/web/index.html apps/web/dist/index.html
 cp -R apps/web/public/. apps/web/dist/
 
+if [ "${1:-}" = "--web-only" ]; then exit 0; fi
+
 echo "[2/3] 编译后端"
 node node_modules/typescript/bin/tsc -p apps/server
 

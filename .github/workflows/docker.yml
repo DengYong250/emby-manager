@@ -68,6 +68,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile.rust
           platforms: ${{ steps.plat.outputs.platforms }}
           push: true
           # 关掉 provenance 证明：部分老 NAS（Docker 20.10 / 群晖 Container Manager）

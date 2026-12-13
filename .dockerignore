@@ -3,6 +3,10 @@ node_modules
 .docker-sim
 apps/*/dist
 apps/server/data
+apps/server-rs/target
+apps/server-rs/data
+tmp
+**/.env
 data
 shots
 docs

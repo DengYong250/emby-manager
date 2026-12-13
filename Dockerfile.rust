@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web
+WORKDIR /app
+COPY package*.json ./
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY apps/web/ apps/web/
+COPY scripts/build.sh scripts/
+RUN sh scripts/build.sh --web-only
+
+FROM rust:bookworm AS build
+WORKDIR /app/apps/server-rs
+COPY apps/server-rs/Cargo.* ./
+COPY apps/server-rs/src/ src/
+RUN cargo fetch --locked
+COPY --from=web /app/apps/web/dist/ ../web/dist/
+RUN cargo build --locked --release
+
+FROM debian:bookworm-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=build /app/apps/server-rs/target/release/emby-manager /usr/local/bin/
+ENV DATA_DIR=/app/apps/server/data PORT=8989
+EXPOSE 8989
+HEALTHCHECK --interval=30s --timeout=10s CMD curl -fsS http://127.0.0.1:${PORT}/api/health >/dev/null || exit 1
+ENTRYPOINT ["emby-manager"]

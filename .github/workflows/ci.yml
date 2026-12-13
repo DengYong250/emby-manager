@@ -30,6 +30,12 @@ jobs:
       - name: 类型检查（前端）
         run: npx tsc -p apps/web --noEmit
 
+      - name: Rust 编译、单元测试和新旧服务兼容性测试
+        run: |
+          cargo test --locked --manifest-path apps/server-rs/Cargo.toml
+          cargo build --locked --manifest-path apps/server-rs/Cargo.toml
+          node scripts/rust-smoke.mjs apps/server-rs/target/debug/emby-manager
+
       - name: 冒烟测试（起服务打健康检查）
         run: |
           PORT=8989 DATA_DIR=/tmp/panel-data node apps/server/dist/index.js &

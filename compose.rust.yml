@@ -1,0 +1,12 @@
+services:
+  panel:
+    build:
+      context: .
+      dockerfile: Dockerfile.rust
+    restart: unless-stopped
+    ports:
+      - "8989:8989"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/app/apps/server/data
