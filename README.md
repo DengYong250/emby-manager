@@ -15,7 +15,7 @@
 - **自助注册**：成员打开邀请链接自己填账号密码，面板立即在 Emby 建号并套用权限模板
 - **失败回滚**：建号流程任一步出错会自动删除半成品账号，邀请码不消耗
 - **成员管理**：停用/启用（立即踢下线）、改密码、设到期时间、删除；到期账号每 5 分钟自动停用
-- **观影记录**：Webhook 实时上报 + 会话轮询兜底；管理员看全部记录和近 7 天统计，成员只能看自己的
+- **观影记录**：每 60 秒轮询 Emby 会话自动入库，不需要任何 Emby 插件；装了 Webhooks 插件时还能实时上报。管理员看全部记录和近 7 天统计，成员只能看自己的
 - **求片广场**：成员搜 TMDB（片名或链接）一键求片，同片自动合并成「N 人想看」，可同求、可催；管理员标记已入库/放弃并留一句话
 - **片库**：电影/剧集筛选、标题或 TMDB ID 搜索、滚动加载，海报可选 Emby 或 TMDB
 - **面板头像**：四套共 24 张内置头像，也可上传自己的图片（存在 SQLite，不改 Emby 头像）
@@ -159,11 +159,19 @@ emby-panel.example.com {
 
 走 HTTPS 时给容器加 `COOKIE_SECURE=1`，并设置 `PANEL_PUBLIC_URL=https://你的域名`，否则邀请链接会拼成内网地址。
 
-## 让观影记录自动入库
+## 观影记录怎么来的
 
-到 Emby 后台 → 插件 → Webhooks → 添加 URL `http://<面板地址>:8989/api/emby/webhook?key=<token>`，勾选 `playback.start` 和 `playback.stop`。
+面板每 60 秒请求一次 Emby 的 `/emby/Sessions` 并写入记录，不需要在 Emby 装任何插件，也不需要在面板里做任何开关。代价是起播时间最多晚一分钟。
 
-token 在第一次被请求时自动生成并存进数据库，管理员登录后访问 `GET /api/admin/webhook` 就能拿到完整地址（页面暂未做展示入口）。不配 Webhook 也能记录：面板每 60 秒轮询一次 Emby 会话。
+如果这台 Emby 的插件市场能正常用，可以额外装官方「Webhooks」插件，事件会即时推到面板，记录更准：
+
+```
+POST http://<面板地址>:8989/api/emby/webhook?key=<token>
+```
+
+勾选 `playback.start` 和 `playback.stop`。token 第一次被读取时自动生成、存进 `panel.db`，管理员登录后访问 `GET /api/admin/webhook` 可取到完整地址（界面上没有配置入口）。
+
+装不上也不用管——很多 Emby 4.8 服务器的 `/emby/Packages` 直接返回 500，插件页打不开；轮询本身已经覆盖全部功能。
 
 ## 面板设置
 
@@ -258,8 +266,8 @@ Dockerfile               前端构建 → Rust 构建 → scratch 运行镜像
 | POST | `/admin/users/:id/disabled` · `/password` · `/expires` | 停用启用 / 改密 / 设到期 |
 | DELETE | `/admin/users/:id` | 删除账号 |
 | GET | `/admin/plays` | 全部观影记录 + 近 7 天统计 |
-| GET | `/admin/webhook` | Webhook 地址与 token |
-| POST | `/emby/webhook?key=` | 接收 Emby 事件（公开，校验 token） |
+| GET | `/admin/webhook` | 可选：Webhook 地址与 token（界面上没有入口） |
+| POST | `/emby/webhook?key=` | 可选：接收 Emby Webhooks 事件（公开，校验 token） |
 | GET | `/me/plays` · POST `/me/plays/mark` | 自己的记录 / 手动标记已看 |
 | POST | `/me/plays/action` · `/admin/plays/action` | 删除记录或完播标记（按本集 / 本季 / 整剧） |
 | GET | `/dashboard` · `/admin/dashboard` | 成员 / 管理员概览 |
@@ -283,7 +291,7 @@ Dockerfile               前端构建 → Rust 构建 → scratch 运行镜像
 
 ## 设计取舍
 
-- **不装 Emby 插件**。观影记录靠 Webhooks 实时提交，加上每 60 秒轮询 `/emby/Sessions` 兜底；没有 Webhook 也能记，只是起播时间会有最多一分钟的偏差。
+- **不依赖 Emby 插件**。观影记录每 60 秒轮询 `/emby/Sessions`，插件市场打不开也能用；装了 Webhooks 插件再额外实时上报，起播时间最多差一分钟。
 - **单文件状态**。邀请码、成员、会话、记录、求片、头像和面板设置全部在 `panel.db`，没有外部依赖可以挂。代价是只能跑一个实例，扩容靠换台机器，不靠加副本。
 - **不碰播放链路**。面板只读 Emby 的库和会话，视频由 Emby 直连客户端；面板代理的只有海报缩略图，且只取宽度、不转发 API Key。
 - **通知留在面板内**。求片、同求、催都只是站内状态，没有接 Telegram 或邮件推送。
