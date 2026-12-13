@@ -54,6 +54,7 @@ const SCHEMA = [
   '  item_type TEXT,',
   '  series_name TEXT,',
   '  series_id TEXT,',
+  '  work_key TEXT,',
   '  season INTEGER,',
   '  episode INTEGER,',
   '  started_at TEXT NOT NULL,',
@@ -157,6 +158,7 @@ function initializeSchema() {
   db.exec(SCHEMA)
   ensureColumn('play_records', 'series_id', 'TEXT')
   ensureColumn('play_records', 'deleted_at', 'TEXT')
+  ensureColumn('play_records', 'work_key', 'TEXT')
   ensureColumn('media_requests', 'catalog_key', 'TEXT')
   ensureColumn('media_requests', 'original', 'TEXT')
   ensureColumn('media_requests', 'kind', 'TEXT')

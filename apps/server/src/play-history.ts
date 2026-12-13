@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { audit, db, writeTransaction } from './db.js'
 import { emby } from './emby.js'
 import { mediaArtworkPath, tmdbProviderId } from './media-artwork.js'
-import { tmdbReady } from './tmdb.js'
+import { parseMovieKey, tmdbReady, tmdbSearch } from './tmdb.js'
 
 export interface PlayRow {
   id: number
@@ -13,6 +13,7 @@ export interface PlayRow {
   item_type: string | null
   series_name: string | null
   series_id: string | null
+  work_key: string | null
   season: number | null
   episode: number | null
   started_at: string
@@ -37,6 +38,88 @@ interface HistoryMetadata {
 
 type RecordedItem = Pick<PlayRow, 'id' | 'item_id' | 'item_type' | 'series_id' | 'season'>
 const itemKey = (row: RecordedItem) => row.item_id || `r:${row.id}`
+
+// Emby re-creates item ids whenever a library is rescanned, so the TMDB identity is
+// captured while the item still exists and stored on the record.
+export function workKeyOf(type: string | null | undefined, providers?: Record<string, string | number>): string | null {
+  const id = tmdbProviderId(providers)
+  if (!id) return null
+  const media = type === 'Movie' ? 'movie' : type === 'Series' ? 'tv' : null
+  return media ? media + ':' + id : null
+}
+
+const normalizeTitle = (value: string | null | undefined) =>
+  (value || '').toLowerCase().replace(/[\s·:：\-—_()（）\[\]【】!！?？,.，。]/g, '')
+
+/** Records made before the work key existed: the old Emby item is gone, so retry by title. */
+async function searchEmbyWorkKey(term: string, show: boolean): Promise<string | null> {
+  try {
+    const params = new URLSearchParams({
+      SearchTerm: term, Recursive: 'true', Limit: '10', Fields: 'ProviderIds',
+      IncludeItemTypes: show ? 'Series' : 'Movie',
+    })
+    const result = await emby.get<{ Items?: Array<{ Name?: string; ProviderIds?: Record<string, string | number> }> }>(
+      '/emby/Items?' + params, 5000)
+    const wanted = normalizeTitle(term)
+    const keys = new Set<string>()
+    for (const item of result?.Items || []) {
+      if (normalizeTitle(item.Name) !== wanted) continue
+      const key = workKeyOf(show ? 'Series' : 'Movie', item.ProviderIds)
+      if (key) keys.add(key)
+    }
+    return keys.size === 1 ? [...keys][0] : null
+  } catch {
+    return null
+  }
+}
+
+/** The title may be gone from Emby entirely (library deleted), so also ask TMDB by exact title. */
+async function lookupWorkKey(name: string, show: boolean): Promise<string | null> {
+  const term = name.trim()
+  if (!term) return null
+  const fromEmby = await searchEmbyWorkKey(term, show)
+  if (fromEmby) return fromEmby
+  if (!tmdbReady()) return null
+  try {
+    const { items } = await tmdbSearch(term)
+    const wanted = normalizeTitle(term)
+    const keys = new Set(items
+      .filter((item) => item.kind === (show ? 'series' : 'movie'))
+      .filter((item) => normalizeTitle(item.title) === wanted || normalizeTitle(item.original) === wanted)
+      .map((item) => item.movieKey))
+    return keys.size === 1 ? [...keys][0] : null
+  } catch {
+    return null
+  }
+}
+
+/** A title that stays unmatched would otherwise be searched again on every page load. */
+const lookupMisses = new Map<string, number>()
+const LOOKUP_MISS_TTL = 6 * 3600_000
+
+/** One lookup per distinct title, even when several records share it. */
+async function lookupWorkKeys(rows: PlayRow[], workKeys: Map<number, string>) {
+  const pending = new Map<string, Promise<string | null>>()
+  for (const row of rows) {
+    if (workKeys.has(row.id)) continue
+    const show = row.item_type === 'Episode' || row.item_type === 'Series'
+    const name = (show ? row.series_name : row.item_name || row.series_name) || ''
+    if (!name.trim()) continue
+    const cacheKey = (show ? 'series:' : 'movie:') + normalizeTitle(name)
+    const missed = lookupMisses.get(cacheKey)
+    if (missed && Date.now() - missed < LOOKUP_MISS_TTL) continue
+    if (!pending.has(cacheKey)) {
+      pending.set(cacheKey, lookupWorkKey(name, show).then((key) => {
+        if (key) lookupMisses.delete(cacheKey)
+        else lookupMisses.set(cacheKey, Date.now())
+        return key
+      }))
+    }
+    const key = await pending.get(cacheKey)!
+    if (key) workKeys.set(row.id, key)
+  }
+}
+
 const ownerKey = (owner: string, key: string) => JSON.stringify([owner, key])
 
 async function fetchMetadata(itemIds: Array<string | null>, fields: string, timeoutMs?: number, strict = false): Promise<Map<string, HistoryMetadata>> {
@@ -112,11 +195,34 @@ export async function historyItems(rows: PlayRow[], viewers?: Map<string, string
     }
   }
 
+  // Poster identity: stored key first (survives rescans), live metadata second, title lookup last.
+  const workKeys = new Map<number, string>()
+  for (const row of latest) {
+    if (row.work_key) {
+      workKeys.set(row.id, row.work_key)
+      continue
+    }
+    const showId = row.item_type === 'Episode' ? seriesId(row, metadata) : null
+    const key = row.item_type === 'Episode'
+      ? workKeyOf('Series', showId ? metadata.get(showId)?.ProviderIds : undefined)
+      : workKeyOf(row.item_type, row.item_id ? metadata.get(row.item_id)?.ProviderIds : undefined)
+    if (key) workKeys.set(row.id, key)
+  }
+  await lookupWorkKeys(latest, workKeys)
+  const learned = latest.filter((row) => !row.work_key && workKeys.has(row.id))
+  if (learned.length) {
+    writeTransaction(() => {
+      const update = db.prepare('UPDATE play_records SET work_key = ? WHERE id = ?')
+      for (const row of learned) update.run(workKeys.get(row.id)!, row.id)
+    })
+  }
+
   const artworkEnabled = tmdbReady()
   return [...groups].map(([key, { row, plays }]) => {
     const showId = seriesId(row, metadata)
     const workId = row.item_type === 'Episode' ? showId : row.item_id
-    const tmdbId = tmdbProviderId(workId ? metadata.get(workId)?.ProviderIds : undefined)
+    const stored = parseMovieKey(workKeys.get(row.id) || '')
+    const tmdbId = stored ? String(stored.id) : tmdbProviderId(workId ? metadata.get(workId)?.ProviderIds : undefined)
     const ticks = row.item_id ? metadata.get(row.item_id)?.RunTimeTicks : undefined
     const runtimeSec = ticks ? Math.round(ticks / 10_000_000) : null
     const positionSec = row.position_sec || 0

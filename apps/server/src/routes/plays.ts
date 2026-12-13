@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { db, audit, getSetting, setSetting } from '../db.js'
 import { config } from '../config.js'
 import { emby } from '../emby.js'
-import { applyHistoryAction, historyActionSchema, HistoryActionError, historyItems, historyViewers, saveWatchMark, type PlayRow } from '../play-history.js'
+import { applyHistoryAction, historyActionSchema, HistoryActionError, historyItems, historyViewers, saveWatchMark, workKeyOf, type PlayRow } from '../play-history.js'
 import { requireAdmin, requireMember } from '../session.js'
 
 const TICKS = 10_000_000
@@ -30,6 +30,7 @@ interface HookBody {
     IndexNumber?: number
     ParentIndexNumber?: number
     RunTimeTicks?: number
+    ProviderIds?: Record<string, string | number>
   }
   Session?: { Id?: string; DeviceName?: string; Client?: string; RemoteEndPoint?: string; PlayState?: { PositionTicks?: number } }
 }
@@ -54,16 +55,18 @@ function startRecord(h: HookBody, end = false) {
   const position = secs(session.PlayState?.PositionTicks)
   if (existing) {
     db.prepare(`UPDATE play_records SET position_sec = ?, duration_sec = ?, series_id = COALESCE(?, series_id),
-      season = COALESCE(?, season) WHERE id = ?`).run(position, secs(item.RunTimeTicks), item.SeriesId || null, item.ParentIndexNumber ?? null, existing.id)
+      season = COALESCE(?, season), work_key = COALESCE(?, work_key) WHERE id = ?`)
+      .run(position, secs(item.RunTimeTicks), item.SeriesId || null, item.ParentIndexNumber ?? null,
+        workKeyOf(item.Type, item.ProviderIds), existing.id)
     return existing.id
   }
   const now = new Date().toISOString()
   const info = db.prepare(`INSERT INTO play_records
-    (emby_user_id, user_name, item_id, item_name, item_type, series_name, series_id, season, episode,
+    (emby_user_id, user_name, item_id, item_name, item_type, series_name, series_id, work_key, season, episode,
      started_at, ended_at, duration_sec, position_sec, method, device, client, ip, session_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(user.Id, user.Name || null, item.Id, item.Name || null, item.Type || null, item.SeriesName || null,
-      item.SeriesId || null, item.ParentIndexNumber ?? null, item.IndexNumber ?? null, now, end ? now : null,
+      item.SeriesId || null, workKeyOf(item.Type, item.ProviderIds), item.ParentIndexNumber ?? null, item.IndexNumber ?? null, now, end ? now : null,
       secs(item.RunTimeTicks), position, 'webhook', session.DeviceName || null, session.Client || null,
       session.RemoteEndPoint || null, session.Id || null)
   return Number(info.lastInsertRowid)
@@ -83,8 +86,9 @@ function touchRecord(h: HookBody, end: boolean) {
   }
   const position = secs(session.PlayState?.PositionTicks) || row.position_sec
   db.prepare(`UPDATE play_records SET position_sec = ?, ended_at = ?, duration_sec = ?, series_id = COALESCE(?, series_id),
-    season = COALESCE(?, season) WHERE id = ?`).run(position, end ? new Date().toISOString() : null,
-    row.duration_sec || secs(item.RunTimeTicks), item.SeriesId || null, item.ParentIndexNumber ?? null, row.id)
+    season = COALESCE(?, season), work_key = COALESCE(?, work_key) WHERE id = ?`).run(position, end ? new Date().toISOString() : null,
+    row.duration_sec || secs(item.RunTimeTicks), item.SeriesId || null, item.ParentIndexNumber ?? null,
+    workKeyOf(item.Type, item.ProviderIds), row.id)
   return row.id
 }
 
@@ -193,7 +197,8 @@ export async function pollSessions(): Promise<void> {
     startRecord({
       User: { Id: s.UserId, Name: s.UserName },
       Item: { Id: item.Id, Name: item.Name, Type: item.Type, SeriesName: item.SeriesName, SeriesId: item.SeriesId,
-        IndexNumber: item.IndexNumber, ParentIndexNumber: item.ParentIndexNumber, RunTimeTicks: item.RunTimeTicks },
+        IndexNumber: item.IndexNumber, ParentIndexNumber: item.ParentIndexNumber, RunTimeTicks: item.RunTimeTicks,
+        ProviderIds: item.ProviderIds },
       Session: { Id: s.Id, DeviceName: s.DeviceName, Client: s.Client, RemoteEndPoint: s.RemoteEndPoint,
         PlayState: { PositionTicks: s.PlayState?.PositionTicks } },
     })
