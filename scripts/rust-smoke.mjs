@@ -10,11 +10,13 @@ import {setTimeout as wait} from 'node:timers/promises'
 
 const cwd=await mkdtemp(join(tmpdir(),'panel-compat-'))
 const host='127.0.0.1'
+let sessions=[]
 const member={Id:'member1',Name:'member',Policy:{}}
 const template={Id:'template',Name:'template',Policy:{IsAdministrator:false}}
 const mock=createServer((req,res)=>{
   const path=req.url.split('?')[0]
   const result={'/emby/System/Info':{ServerName:'Mock',Version:'1.0',OperatingSystem:'test'},
+    '/emby/Sessions':sessions,
     '/emby/Users':[template],'/emby/Users/template':template,
     '/emby/Users/New':member,'/emby/Users/member1':member,'/emby/Users/AuthenticateByName':{User:member},
     '/emby/Items':{Items:[],TotalRecordCount:0}}[path] ?? []
@@ -77,10 +79,28 @@ try{
   const form=new FormData()
   form.set('data',JSON.stringify({Event:'playback.start',User:member,Item:{Id:'1',Type:'Movie',Name:'Film'},Session:{Id:'s1'}}))
   assert.equal((await api('emby/webhook?key='+hook.token,form)).event,'playback.start')
+  const playback=(event,extra={})=>api('emby/webhook?key='+hook.token,{
+    Event:'playback.'+event,User:member,Item:{Id:'1',Type:'Movie',Name:'Film',RunTimeTicks:6000000000},
+    Session:{Id:'s1',PlayState:{PositionTicks:0}},...extra})
+  sessions=[{Id:'s1',UserId:member.Id,NowPlayingItem:{Id:'1'},PlayState:{IsPaused:true,PositionTicks:900000000}}]
+  await playback('pause')
+  sessions=[]
+  assert.equal((await api('admin/plays')).items[0].positionSec,90)
+  await playback('pause',{PlaybackInfo:{PositionTicks:'1200000000'}})
+  assert.equal((await api('admin/plays')).items[0].positionSec,120)
+  await playback('unpause')
+  assert.equal((await api('admin/plays')).items[0].positionSec,120)
+  await playback('pause',{PositionTicks:1500000000})
+  await playback('stop')
+  const history=await api('admin/plays')
+  assert.equal(history.items.length,1)
+  assert.equal(history.items[0].positionSec,150)
+  assert.equal(history.items[0].percent,25)
+  assert.ok(history.rows[0].ended_at)
   await api('register',{code:invite.code,username:'member',password:'test-password'})
   await api('invites/'+invite.code,undefined,410)
   assert.equal((await api('login',{username:'member',password:'test-password'})).role,'member')
-  await api('me/plays')
+  assert.equal((await api('me/plays')).items[0].positionSec,150)
   await start('existing',true)
   await api('login',credentials)
   await api('admin/invites',{},405)

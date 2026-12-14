@@ -64,8 +64,8 @@
 .server-latency { color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .server-latency:not(:empty) { margin-inline-end: 4px; }
 .server-latency[data-tone="fast"] { color: var(--ok); }
-.server-latency[data-tone="fair"] { color: #f59e0b; }
-.server-latency:is([data-tone="slow"], [data-tone="error"]) { color: var(--danger); }
+.server-latency[data-tone="slow"] { color: #f97316; }
+.server-latency[data-tone="error"] { color: var(--danger); }
 .server-copy { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; }
 .server-copy:hover { background: var(--surface-2); }
 .server-copy:disabled { opacity: .35; cursor: default; }

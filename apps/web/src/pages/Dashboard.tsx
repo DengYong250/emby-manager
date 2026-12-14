@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type DashboardData, type WatchRow } from '../api'
+import { type DashboardData, type WatchRow } from '../api'
 import { Icon } from '../components/Icon'
 import { measureEmbyLatency } from '../embyLatency'
-import { usePageData, usePageDataCache } from '../pageData'
+import { usePageData, usePlaybackChanges } from '../pageData'
 import './dashboard-playing.css'
 
 const libraryStats = [
@@ -10,45 +10,6 @@ const libraryStats = [
   { key: 'series', label: '节目', icon: 'tv' },
   { key: 'episodes', label: '集数', icon: 'stack' },
 ] as const
-
-function usePlaybackChanges(path: string) {
-  const cache = usePageDataCache()
-  useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    let retry: number | undefined
-    let delay = 1000
-    let revision: string | undefined
-
-    async function poll() {
-      while (!signal.aborted) {
-        try {
-          const query = revision === undefined ? '' : '?since=' + encodeURIComponent(revision)
-          const result = await api<{ revision: string }>('/api/playback/changes' + query, { signal, cache: 'no-store' })
-          if (signal.aborted) return
-          if (!result?.revision || typeof result.revision !== 'string') throw new Error('无效的播放版本')
-          if (revision !== undefined && result.revision !== revision) {
-            // Poll from this revision after the reload so changes during it coalesce.
-            await cache.invalidate(path)
-          }
-          revision = result.revision
-          delay = 1000
-        } catch {
-          if (signal.aborted) return
-          retry = window.setTimeout(poll, delay)
-          delay = Math.min(delay * 2, 20_000)
-          return
-        }
-      }
-    }
-
-    void poll()
-    return () => {
-      controller.abort()
-      window.clearTimeout(retry)
-    }
-  }, [cache, path])
-}
 
 export default function Dashboard({ base = '/api/admin', member = false }: { base?: string; member?: boolean }) {
   const path = base + '/dashboard'
@@ -199,7 +160,7 @@ function ServerCard({ address, loading }: { address: string; loading: boolean })
 
   const testing = test.status === 'testing'
   const failure = test.status === 'error' ? test : null
-  const tone = test.status === 'ok' ? (test.ms < 100 ? 'fast' : test.ms < 300 ? 'fair' : 'slow') : failure ? 'error' : undefined
+  const tone = test.status === 'ok' ? (test.ms < 1000 ? 'fast' : 'slow') : failure ? 'error' : undefined
   const copied = copyState === 'copied'
 
   return (

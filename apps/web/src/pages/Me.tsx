@@ -1,4 +1,4 @@
-import { usePageData, usePageDataCache } from '../pageData'
+import { usePageData, usePageDataCache, usePlaybackChanges } from '../pageData'
 import { HistoryActions, useHistoryActions } from '../components/HistoryActions'
 import { HistoryCard, HistoryView, historyTime, useHistoryFilters, type HistoryItem } from '../components/PlaybackHistory'
 
@@ -12,7 +12,8 @@ const ENDPOINT = '/api/me/plays'
 
 export default function Me() {
   const cache = usePageDataCache()
-  const { data, error, fetching, loading, refresh } = usePageData<PlayResp>(ENDPOINT)
+  const { data, error, fetching, loading, refresh } = usePageData<PlayResp>(ENDPOINT, 0, 60_000)
+  usePlaybackChanges(ENDPOINT)
   const actions = useHistoryActions(ENDPOINT + '/action', () => cache.invalidate(ENDPOINT))
   const view = useHistoryFilters(data?.items)
   const refreshing = loading || fetching

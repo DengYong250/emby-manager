@@ -144,6 +144,45 @@ export function usePageData<T>(path: string, freshFor = 30_000, pollEvery = 0) {
   return { ...snapshot, loading: snapshot.data === undefined && !snapshot.error, refresh }
 }
 
+export function usePlaybackChanges(path: string) {
+  const cache = usePageDataCache()
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    let retry: number | undefined
+    let delay = 1000
+    let revision: string | undefined
+
+    async function poll() {
+      while (!signal.aborted) {
+        try {
+          const query = revision === undefined ? '' : '?since=' + encodeURIComponent(revision)
+          const result = await api<{ revision: string }>('/api/playback/changes' + query, { signal, cache: 'no-store' })
+          if (signal.aborted) return
+          if (!result?.revision || typeof result.revision !== 'string') throw new Error('无效的播放版本')
+          if (revision !== undefined && result.revision !== revision) {
+            // Poll from this revision after the reload so changes during it coalesce.
+            await cache.invalidate(path)
+          }
+          revision = result.revision
+          delay = 1000
+        } catch {
+          if (signal.aborted) return
+          retry = window.setTimeout(poll, delay)
+          delay = Math.min(delay * 2, 20_000)
+          return
+        }
+      }
+    }
+
+    void poll()
+    return () => {
+      controller.abort()
+      window.clearTimeout(retry)
+    }
+  }, [cache, path])
+}
+
 export function openSessionChannel() {
   try {
     return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('emby-console-session')

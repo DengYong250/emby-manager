@@ -136,12 +136,12 @@ async fn record(
     item: &Value,
     session: &Value,
     event: Event,
+    mut position: i64,
 ) -> Api<Option<i64>> {
     let Some(id) = text(&item["Id"]) else {
         return Ok(None);
     };
     let sid = text(&session["Id"]);
-    let mut position = secs(&session["PlayState"]["PositionTicks"]);
     let mut duration = secs(&item["RunTimeTicks"]);
     let series = text(&item["SeriesId"]);
     let season = integer(&item["ParentIndexNumber"]);
@@ -214,7 +214,7 @@ async fn webhook(
         TEST_RECEIPT.send_replace(rand::random());
         return Ok(Json(json!({"ok":true,"event":ev,"record":null})));
     }
-    if matches!(
+    let notify = matches!(
         ev.as_str(),
         "playback.start"
             | "playback.stop"
@@ -222,20 +222,31 @@ async fn webhook(
             | "playback.unpause"
             | "playback.resume"
             | "playback.end"
-    ) {
-        PLAYBACK.send_modify(|revision| *revision = revision.wrapping_add(1));
-    }
-    let event = if ev.contains("start") || ev.contains("unpause") || ev == "playback.resume" {
+    );
+    let event = if ev.contains("start") {
         Some(Event::Start)
     } else if ev.contains("stop") || ev.contains("end") {
         Some(Event::Stop)
-    } else if ev.contains("pause") || ev.contains("progress") {
+    } else if ev.contains("pause") || ev.contains("progress") || ev == "playback.resume" {
         Some(Event::Progress)
     } else {
         None
     };
     let mut id = None;
     if let (Some(user), Some(event)) = (text(&b["User"]["Id"]), event) {
+        // Emby can clear Session.PlayState before delivering pause/stop.
+        let position = [
+            &b["PlaybackInfo"]["PositionTicks"],
+            &b["PositionTicks"],
+            &b["PlayState"]["PositionTicks"],
+            &b["Session"]["PlayState"]["PositionTicks"],
+            &b["Session"]["PositionTicks"],
+            &b["Item"]["UserData"]["PlaybackPositionTicks"],
+        ]
+        .into_iter()
+        .map(secs)
+        .find(|p| *p > 0)
+        .unwrap_or_default();
         let mut tx = s.db.begin_with("BEGIN IMMEDIATE").await?;
         id = record(
             &mut tx,
@@ -244,9 +255,38 @@ async fn webhook(
             &b["Item"],
             &b["Session"],
             event,
+            position,
         )
         .await?;
         tx.commit().await?;
+        // A pause can arrive before the first scheduled session poll.
+        if ev == "playback.pause" && position == 0 {
+            if let (Some(row), Some(sid), Some(item)) =
+                (id, text(&b["Session"]["Id"]), text(&b["Item"]["Id"]))
+            {
+                if let Ok(Ok(Value::Array(sessions))) = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    s.emby("GET", "/emby/Sessions", None),
+                )
+                .await
+                {
+                    if let Some(session) = sessions.iter().find(|v| {
+                        text(&v["Id"]) == Some(sid)
+                            && text(&v["UserId"]) == Some(user)
+                            && text(&v["NowPlayingItem"]["Id"]) == Some(item)
+                    }) {
+                        let paused = secs(&session["PlayState"]["PositionTicks"]);
+                        if paused > 0 {
+                            sqlx::query("UPDATE play_records SET position_sec=? WHERE id=? AND ended_at IS NULL")
+                                .bind(paused).bind(row).execute(&s.db).await?;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if notify {
+        PLAYBACK.send_modify(|revision| *revision = revision.wrapping_add(1));
     }
     Ok(Json(json!({"ok":true,"event":ev,"record":id})))
 }
@@ -272,7 +312,8 @@ pub async fn poll(s: &App) -> Api<()> {
             &session["UserName"],
             item,
             session,
-            Event::Start,
+            Event::Progress,
+            secs(&session["PlayState"]["PositionTicks"]),
         )
         .await?;
     }
@@ -525,7 +566,9 @@ async fn history(s: &App, rows: &[Value], viewers: Option<&Params>) -> Api<Vec<V
             None
         };
         let ticks = &meta(&data, id)["RunTimeTicks"];
-        let runtime = ticks.as_f64().filter(|n| *n != 0.).map(|_| secs(ticks));
+        let runtime = Some(secs(ticks))
+            .filter(|n| *n > 0)
+            .or_else(|| integer(&r["duration_sec"]).filter(|n| *n > 0));
         let pos = integer(&r["position_sec"]).unwrap_or_default();
         let percent = runtime
             .filter(|n| *n > 0)

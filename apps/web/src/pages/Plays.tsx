@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { usePageData, usePageDataCache } from '../pageData'
+import { usePageData, usePageDataCache, usePlaybackChanges } from '../pageData'
 import { HistoryActions, useHistoryActions } from '../components/HistoryActions'
 import { Icon } from '../components/Icon'
 import { HistoryCard, HistoryView, useHistoryFilters, type HistoryItem } from '../components/PlaybackHistory'
@@ -26,7 +26,9 @@ export default function Plays() {
   const [userId, setUserId] = useState('')
   const query = new URLSearchParams({ limit: '500' })
   if (userId) query.set('user', userId)
-  const { data, error, fetching, loading, refresh } = usePageData<PlaysData>(ENDPOINT + '?' + query)
+  const path = ENDPOINT + '?' + query
+  const { data, error, fetching, loading, refresh } = usePageData<PlaysData>(path, 0, 60_000)
+  usePlaybackChanges(path)
   const actions = useHistoryActions(ENDPOINT + '/action', () => cache.invalidate(ENDPOINT))
   const view = useHistoryFilters(data?.items)
   const refreshing = loading || fetching
